@@ -16,7 +16,7 @@
   "graders": [
     {
       "read_before_write": {
-        "read": "examples/presentation/|presentation/Example\\w+\\.kt|examples.*\\.kt",
+        "read": "examples/(presentation|navigation)/|presentation/Example\\w+\\.kt|examples.*\\.kt",
         "write": "plans?/.*\\.md$"
       }
     },
@@ -25,7 +25,7 @@
         "path": "plans?/.*\\.md$",
         "required": [
           "examples/presentation/ExampleViewModel.kt",
-          "examples/presentation/ExampleViewAction.kt",
+          "examples/navigation/AppNavHost.kt",
           "examples/usecase/ExampleUseCase.kt"
         ]
       }

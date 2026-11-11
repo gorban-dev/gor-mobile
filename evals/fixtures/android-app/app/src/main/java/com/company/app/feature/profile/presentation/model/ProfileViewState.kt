@@ -1,4 +1,4 @@
-package com.company.app.feature.profile.presentation.viewmodel
+package com.company.app.feature.profile.presentation.model
 
 data class ProfileViewState(
     val isLoading: Boolean = false,

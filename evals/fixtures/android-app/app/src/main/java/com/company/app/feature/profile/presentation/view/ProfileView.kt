@@ -12,13 +12,15 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
-import com.company.app.feature.profile.presentation.viewmodel.ProfileViewEvent
-import com.company.app.feature.profile.presentation.viewmodel.ProfileViewState
+import androidx.lifecycle.compose.dropUnlessResumed
+import com.company.app.feature.profile.presentation.model.ProfileViewEvent
+import com.company.app.feature.profile.presentation.model.ProfileViewState
 
 @Composable
 fun ProfileView(
     viewState: ProfileViewState,
-    eventHandler: (ProfileViewEvent) -> Unit
+    eventHandler: (ProfileViewEvent) -> Unit,
+    onEditClick: () -> Unit
 ) {
     Box(modifier = Modifier.fillMaxSize()) {
         when {
@@ -30,7 +32,7 @@ fun ProfileView(
             else -> Column(modifier = Modifier.fillMaxSize().padding(16.dp)) {
                 Text(text = viewState.name)
                 Text(text = viewState.email)
-                Button(onClick = { eventHandler(ProfileViewEvent.OnEditClicked) }) {
+                Button(onClick = dropUnlessResumed { onEditClick() }) {
                     Text(text = "Edit")
                 }
             }
@@ -43,6 +45,7 @@ fun ProfileView(
 private fun ProfileViewPreview() {
     ProfileView(
         viewState = ProfileViewState(name = "Ann", email = "ann@example.com"),
-        eventHandler = {}
+        eventHandler = {},
+        onEditClick = {}
     )
 }
