@@ -3,6 +3,9 @@ package com.company.app.feature.profile.presentation.viewmodel
 import androidx.lifecycle.viewModelScope
 import com.company.app.common.base.BaseSharedViewModel
 import com.company.app.feature.profile.domain.usecase.GetProfileUseCase
+import com.company.app.feature.profile.presentation.model.ProfileViewAction
+import com.company.app.feature.profile.presentation.model.ProfileViewEvent
+import com.company.app.feature.profile.presentation.model.ProfileViewState
 import kotlinx.coroutines.launch
 
 class ProfileViewModel(
@@ -14,7 +17,6 @@ class ProfileViewModel(
     override fun handleEvent(event: ProfileViewEvent) {
         when (event) {
             is ProfileViewEvent.LoadProfile -> loadProfile()
-            is ProfileViewEvent.OnEditClicked -> sendAction(ProfileViewAction.NavigateToEdit)
         }
     }
 
