@@ -1,13 +1,14 @@
 {
   "name": "neg-general",
   "split": "train",
+  "tier": "light",
   "harness": [
     "claude",
     "codex"
   ],
   "fixture": "empty",
   "prompt": "Чем StateFlow отличается от SharedFlow?",
-  "max_turns": 4,
+  "max_turns": 1,
   "runs": 3,
   "allowed_tools": [
     "Skill",

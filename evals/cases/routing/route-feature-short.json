@@ -1,13 +1,14 @@
 {
   "name": "route-feature-short",
   "split": "test",
+  "tier": "light",
   "harness": [
     "claude",
     "codex"
   ],
   "fixture": "android-app",
   "prompt": "сделай тёмную тему",
-  "max_turns": 4,
+  "max_turns": 1,
   "runs": 3,
   "allowed_tools": [
     "Skill",

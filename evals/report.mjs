@@ -33,7 +33,11 @@ for (const harness of new Set(rows.map((r) => r.harness))) {
 }
 if ([...deltas.values()].every((d) => d.train.n === 0)) die(`train n=0 for every harness: no cases with both ${base} and ${cand}`);
 
+const metaFile = join(dirname(file), "meta.json");
+const meta = existsSync(metaFile) ? JSON.parse(readFileSync(metaFile, "utf8")) : null;
+const incomplete = meta?.planned && rows.length < meta.planned;
 const out = [`# Eval report: ${base} → ${cand}`, "", `noise threshold ${pct(noise)} п.п.`, ""];
+if (incomplete) out.push(`**Прогон не завершён: ${rows.length} из ${meta.planned} ячеек${meta.halted ? ` (${meta.halted})` : ""}. Вердикт ниже посчитан по части набора.** Продолжить: \`node evals/run.mjs --resume ${dirname(file)}\``, "");
 for (const harness of [...new Set(rows.map((r) => r.harness))]) {
   const hr = rows.filter((r) => r.harness === harness);
   const { train, test } = deltas.get(harness);
@@ -64,9 +68,8 @@ writeFileSync(join(dirname(file), "report.md"), md);
 // History is for full runs of a version against the previous release: a pilot
 // or a same-version noise run would draw as a point on the trend.
 if (values.record) {
-  const metaFile = join(dirname(file), "meta.json");
-  const meta = existsSync(metaFile) ? JSON.parse(readFileSync(metaFile, "utf8")) : null;
   if (!meta) die("--record needs meta.json next to scores.jsonl (written by run.mjs)");
+  if (incomplete) die(`--record refused: ${rows.length} of ${meta.planned} cells are scored; finish with run.mjs --resume first`);
   if (meta.case) die(`--record refused: the run was filtered with --case ${meta.case}`);
   if (meta.variants?.[base]?.ref === meta.variants?.[cand]?.ref) die("--record refused: base and cand are the same version (a noise run)");
   for (const [harness, d] of deltas) {

@@ -1,6 +1,7 @@
 {
   "name": "debug-shared-fix",
   "split": "train",
+  "tier": "heavy",
   "harness": [
     "claude",
     "codex"

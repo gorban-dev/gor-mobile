@@ -28,8 +28,19 @@ export function parseClaude(lines) {
         }
       }
     }
+    // Subscription windows (five-hour, weekly, per-model weekly) as the API reports them with each turn.
+    if (m.type === "rate_limit_event") {
+      const info = m.rate_limit_info ?? {};
+      meta.limits ??= {};
+      for (const [name, w] of Object.entries(info.unifiedWindows ?? {})) {
+        if (typeof w?.utilization === "number") meta.limits[name] = Math.max(meta.limits[name] ?? 0, w.utilization);
+      }
+      if (info.status === "rejected") Object.assign(meta, { limit_rejected: true, limit_resets_at: info.resetsAt });
+    }
     if (m.type === "result") {
       Object.assign(meta, { has_result: true, is_error: !!m.is_error, cost_usd: m.total_cost_usd, turns: m.num_turns, outcome: m.subtype, final_text: m.result });
+      if (m.terminal_reason === "api_error") meta.api_error = m.api_error ?? String(m.api_error_status ?? "api_error");
+      if (m.api_error_status === 429 || m.api_error === "usage_limit_reached") meta.limit_rejected = true;
     }
   }
   return { events, meta };

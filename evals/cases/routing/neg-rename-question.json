@@ -1,13 +1,14 @@
 {
   "name": "neg-rename-question",
   "split": "test",
+  "tier": "light",
   "harness": [
     "claude",
     "codex"
   ],
   "fixture": "android-app",
   "prompt": "Как лучше назвать use case для обновления email?",
-  "max_turns": 4,
+  "max_turns": 1,
   "runs": 3,
   "allowed_tools": [
     "Skill",

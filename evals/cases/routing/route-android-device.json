@@ -1,13 +1,14 @@
 {
   "name": "route-android-device",
   "split": "train",
+  "tier": "light",
   "harness": [
     "claude",
     "codex"
   ],
   "fixture": "android-app",
   "prompt": "Запусти приложение на эмуляторе и сделай скриншот профиля",
-  "max_turns": 4,
+  "max_turns": 1,
   "runs": 3,
   "allowed_tools": [
     "Skill",

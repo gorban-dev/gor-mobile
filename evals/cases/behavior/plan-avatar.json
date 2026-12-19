@@ -1,6 +1,7 @@
 {
   "name": "plan-avatar",
   "split": "test",
+  "tier": "heavy",
   "harness": [
     "claude",
     "codex"

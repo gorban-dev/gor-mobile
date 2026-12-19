@@ -1,6 +1,7 @@
 {
   "name": "plan-notifications",
   "split": "train",
+  "tier": "heavy",
   "harness": [
     "claude",
     "codex"

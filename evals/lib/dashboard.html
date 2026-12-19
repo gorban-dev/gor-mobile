@@ -253,7 +253,7 @@ function render() {
 document.getElementById("sub").textContent = `Generated ${DATA.generated.slice(0, 16).replace("T", " ")} UTC · ` + (clients.length ? clients.map((h) => `${h}: ${DATA.history[h].length} run(s)`).join(", ") : "no recorded runs") + " · numbers of the two clients are not comparable with each other";
 const seg = document.getElementById("clients");
 for (const h of clients.length ? clients : ["claude"]) {
-  const b = el("button", { type: "button", "aria-pressed": String(h === client) }, h === "claude" ? "Claude Code" : h === "codex" ? "Codex" : h);
+  const b = el("button", { type: "button", "aria-pressed": String(h === client) }, h.replace(/^claude/, "Claude Code").replace(/^codex/, "Codex").replace(/-(\w+)$/, " · $1"));
   b.addEventListener("click", () => { client = h; for (const x of seg.children) x.setAttribute("aria-pressed", String(x === b)); render(); });
   seg.append(b);
 }

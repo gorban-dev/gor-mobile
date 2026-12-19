@@ -31,11 +31,11 @@ export function loadCatalog() {
 }
 
 export function renderCatalog(cases = loadCatalog()) {
-  const out = ["| case | group | split | prompt | expected |", "|---|---|---|---|---|"];
+  const out = ["| case | group | tier | split | prompt | expected |", "|---|---|---|---|---|---|"];
   for (const c of cases) {
     const prompt = c.prompt.replace(/\s+/g, " ").replace(/\|/g, "\\|");
     const expected = c.graders.map((g) => { const [k, a] = Object.entries(g)[0]; return EXPECT[k](a ?? {}); }).join("; ");
-    out.push(`| ${c.name} | ${c.group} | ${c.split} | ${prompt.length > 110 ? prompt.slice(0, 107) + "…" : prompt} | ${expected} |`);
+    out.push(`| ${c.name} | ${c.group} | ${c.tier} | ${c.split} | ${prompt.length > 110 ? prompt.slice(0, 107) + "…" : prompt} | ${expected} |`);
   }
   return out.join("\n");
 }

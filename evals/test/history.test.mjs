@@ -25,6 +25,8 @@ test("buildRecord aggregates one client", () => {
   assert.equal(r.totals.cand.duration_med, 20);
   assert.equal(r.totals.base.cost_per_run, 0.5);
   assert.equal(r.cli, "2.1.353");
+  assert.equal(r.series, "claude");
+  assert.equal(buildRecord(rows, { harness: "claude", base: "base", cand: "cand", noise: 0.05, meta: { ...meta, tier: "light" } }).series, "claude-light");
 });
 
 test("appendRecord replaces a re-recorded run; dashboard embeds the history", () => {
@@ -35,7 +37,9 @@ test("appendRecord replaces a re-recorded run; dashboard embeds the history", ()
     appendRecord({ ...r, noise: 0.1 }, dir);
     appendRecord({ ...r, stamp: "s0", date: "2026-11-01T10:00:00.000Z" }, dir);
     const h = readHistory(dir);
+    appendRecord({ ...r, series: "claude-light", tier: "light" }, dir);
     assert.deepEqual(h.claude.map((x) => x.stamp), ["s0", "s1"]);
+    assert.deepEqual(readHistory(dir)["claude-light"].map((x) => x.stamp), ["s1"]);
     assert.equal(h.claude[1].noise, 0.1);
     const out = renderDashboard({ claude: [{ ...r, cand: { ...r.cand, label: "</script><b>" } }] }, join(dir, "d.html"));
     const html = readFileSync(out, "utf8");

@@ -37,6 +37,8 @@ export function buildRecord(rows, { harness, base, cand, noise, meta }) {
   const candLabel = of(cand).version ? `${of(cand).version}${of(cand).dirty ? ` (${of(cand).sha}+${of(cand).dirty})` : ` (${of(cand).sha})`}` : cand;
   return {
     stamp: meta?.stamp ?? new Date().toISOString(), date: meta?.date ?? new Date().toISOString(), harness, cli: meta?.cli?.[harness] ?? null,
+    // A light run and a full run answer different questions on different case sets: separate trends.
+    tier: meta?.tier ?? "all", series: `${harness}${(meta?.tier ?? "all") === "all" ? "" : `-${meta.tier}`}`,
     base: { label: of(base).ref ?? base, sha: of(base).sha ?? null },
     cand: { label: candLabel, version: of(cand).version ?? cand, sha: of(cand).sha ?? null, dirty: of(cand).dirty ?? 0 },
     noise, verdict: verdict({ train, test, noise }), runs: hr.length, errors: hr.filter((r) => r.error).length,
@@ -59,7 +61,7 @@ export function readHistory(dir = HISTORY_DIR) {
 // Re-recording the same run replaces its line instead of adding a second one.
 export function appendRecord(record, dir = HISTORY_DIR) {
   mkdirSync(dir, { recursive: true });
-  const file = join(dir, `${record.harness}.jsonl`);
+  const file = join(dir, `${record.series ?? record.harness}.jsonl`);
   const kept = existsSync(file) ? readFileSync(file, "utf8").split("\n").filter(Boolean).filter((l) => JSON.parse(l).stamp !== record.stamp) : [];
   writeFileSync(file, "");
   for (const l of [...kept, JSON.stringify(record)]) appendFileSync(file, l + "\n");

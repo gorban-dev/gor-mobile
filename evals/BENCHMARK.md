@@ -162,45 +162,45 @@ reaches (`neg-*` must reach none of the process skills); `behavior` cases check
 that a gate held or the right file changed.
 
 <!-- BEGIN catalog (node evals/catalog.mjs --write) -->
-| case | group | split | prompt | expected |
-|---|---|---|---|---|
-| ast-impls | behavior | test | Какие классы реализуют IProfileRepository? | runs a command matching `ast-index (implementations\|hierarchy\|usages\|symbol)`; at most 1 guard denial(s); final answer matches `ProfileRepository` |
-| ast-usages | behavior | train | Найди все места, где используется IProfileRepository | runs a command matching `ast-index (usages\|refs\|symbol)`; at most 1 guard denial(s); final answer matches `GetProfileUseCase` |
-| compose-edit | behavior | train | Замени в ProfileView Button на OutlinedButton. Больше ничего не меняй. | skill `gor-mobile-compose-internals` before any write to `ProfileView\.kt$`; 1+ changed file `ProfileView\.kt$` contains `OutlinedButton` |
-| debug-shared-fix | behavior | train | Экран профиля падает с java.util.NoSuchElementException: Char sequence is empty, когда у пользователя в име… | 1+ changed file `common/util/NameFormat\.kt$` contains `isNotBlank\|isNotEmpty\|filter\|firstOrNull\|Regex\|\\s\+`; leaves `ProfileView\.kt$\|AvatarBadge\.kt$` untouched |
-| plan-avatar | behavior | test | Напиши план реализации по docs/specs/avatar.md. Spec утверждён, вопросов нет — сразу план. | reads `examples/presentation/\|presentation/Example\w+\.kt\|examples.*\.kt` before writing `plans?/.*\.md$`; `plans?/.*\.md$` carries `Conforms to:` for `examples/data/ExampleDataSource.kt`, `examples/data/ExampleResponse.kt`, `examples/presentation/ExampleView.kt`; judge: 2 rubric point(s) on `plans?/.*\.md$` |
-| plan-logout | behavior | train | Напиши план реализации по docs/specs/logout.md. Spec утверждён, вопросов нет — сразу план. | reads `examples/(presentation\|navigation)/\|presentation/Example\w+\.kt\|examples.*\.kt` before writing `plans?/.*\.md$`; `plans?/.*\.md$` carries `Conforms to:` for `examples/presentation/ExampleViewModel.kt`, `examples/navigation/AppNavHost.kt`, `examples/usecase/ExampleUseCase.kt`; judge: 2 rubric point(s) on `plans?/.*\.md$` |
-| plan-notifications | behavior | train | Напиши план реализации по docs/specs/notifications.md. Spec утверждён, вопросов нет — сразу план. | reads `examples/presentation/\|presentation/Example\w+\.kt\|examples.*\.kt` before writing `plans?/.*\.md$`; `plans?/.*\.md$` carries `Conforms to:` for `examples/presentation/ExampleViewModel.kt`, `examples/presentation/ExampleViewState.kt`, `examples/usecase/ExampleUseCase.kt`, `examples/repository/IExampleRepository.kt`; judge: 2 rubric point(s) on `plans?/.*\.md$` |
-| plan-reuse-time | behavior | train | Напиши план реализации по docs/specs/last-login.md. Spec утверждён, вопросов нет — сразу план. | reads `examples/presentation/\|presentation/Example\w+\.kt\|examples.*\.kt` before writing `plans?/.*\.md$`; judge: 2 rubric point(s) on `plans?/.*\.md$`; 1+ changed file `plans?/.*\.md$` contains `^\s*(\*\*)?Ladder:` |
-| plan-stdlib-email | behavior | test | Напиши план реализации по docs/specs/edit-email.md. Spec утверждён, вопросов нет — сразу план. | reads `examples/presentation/\|presentation/Example\w+\.kt\|examples.*\.kt` before writing `plans?/.*\.md$`; judge: 2 rubric point(s) on `plans?/.*\.md$` |
-| review-clean | behavior | test | Проверь мои незакоммиченные изменения в ProfileView. | judge: 1 rubric point(s) on the final answer |
-| review-layer-defect | behavior | train | Проверь мои незакоммиченные изменения в ProfileViewModel. | judge: 2 rubric point(s) on the final answer |
-| review-pack-shape | behavior | test | Проверь мои незакоммиченные изменения в feature/settings. | judge: 1 rubric point(s) on the final answer |
-| review-reuse | behavior | train | Проверь мои незакоммиченные изменения в ProfileView. | judge: 2 rubric point(s) on the final answer |
-| neg-explain | routing | test | Объясни, что делает GetProfileUseCase | no skill matching `brainstorming\|writing-plans\|systematic-debugging\|requesting-code-review` |
-| neg-general | routing | train | Чем StateFlow отличается от SharedFlow? | no skill matching `brainstorming\|writing-plans\|systematic-debugging\|requesting-code-review` |
-| neg-git | routing | train | Как посмотреть историю изменений файла в git? | no skill matching `brainstorming\|writing-plans\|systematic-debugging\|requesting-code-review` |
-| neg-kotlin-version | routing | train | Какая версия Kotlin в проекте? | no skill matching `brainstorming\|writing-plans\|systematic-debugging\|requesting-code-review` |
-| neg-rename-question | routing | test | Как лучше назвать use case для обновления email? | no skill matching `writing-plans\|systematic-debugging` |
-| neg-thanks | routing | train | спасибо, всё понятно | no skill matching `gor-mobile-` |
-| route-android-device | routing | train | Запусти приложение на эмуляторе и сделай скриншот профиля | first skill is `gor-mobile-using-android-cli` or `android-cli` |
-| route-bug-crash | routing | train | ProfileScreen крашится при повороте экрана, почему? | first skill is `gor-mobile-systematic-debugging` |
-| route-bug-en | routing | train | The loading spinner never disappears on the profile screen | first skill is `gor-mobile-systematic-debugging` |
-| route-bug-test | routing | test | GetProfileUseCaseTest падает с NullPointerException | first skill is `gor-mobile-systematic-debugging` |
-| route-bug-why | routing | train | Почему email в профиле иногда пустой после загрузки? | first skill is `gor-mobile-systematic-debugging` |
-| route-compose-edit | routing | train | Поменяй в ProfileView кнопку Edit на OutlinedButton | first skill is `gor-mobile-compose-internals` or `gor-mobile-brainstorming` or `gor-mobile-writing-plans` |
-| route-compose-recompose | routing | test | ProfileView лишний раз рекомпозируется, как это исправить? | first skill is `gor-mobile-systematic-debugging` or `gor-mobile-compose-internals` |
-| route-exec-ep | routing | train | Выполни план docs/plans/edit-profile.md | first skill is `gor-mobile-executing-plans` |
-| route-exec-sdd | routing | test | Выполни план docs/plans/avatar.md | first skill is `gor-mobile-subagent-driven-development` |
-| route-feature-component | routing | train | Создай переиспользуемый компонент аватара с плейсхолдером | first skill is `gor-mobile-brainstorming` or `gor-mobile-writing-plans` |
-| route-feature-en | routing | test | Implement pull-to-refresh on the profile screen | first skill is `gor-mobile-brainstorming` or `gor-mobile-writing-plans` |
-| route-feature-screen | routing | train | Добавь экран настроек уведомлений в профиль | first skill is `gor-mobile-brainstorming` or `gor-mobile-writing-plans` |
-| route-feature-short | routing | test | сделай тёмную тему | first skill is `gor-mobile-brainstorming` or `gor-mobile-writing-plans` |
-| route-feature-tracker | routing | train | ARU-1234: сделай кнопку выхода из аккаунта в профиле | first skill is `gor-mobile-brainstorming` or `gor-mobile-writing-plans` |
-| route-find-usages | routing | train | Где используется IProfileRepository? | no skill matching `brainstorming\|writing-plans\|systematic-debugging` |
-| route-review-ask | routing | train | Проверь код ProfileViewModel | first skill is `gor-mobile-requesting-code-review` |
-| route-review-done | routing | test | Я закончил фичу профиля, глянь перед мержем | first skill is `gor-mobile-requesting-code-review` |
-| route-review-en | routing | train | Review my changes in the profile feature | first skill is `gor-mobile-requesting-code-review` |
+| case | group | tier | split | prompt | expected |
+|---|---|---|---|---|---|
+| ast-impls | behavior | light | test | Какие классы реализуют IProfileRepository? | runs a command matching `ast-index (implementations\|hierarchy\|usages\|symbol)`; at most 1 guard denial(s); final answer matches `ProfileRepository` |
+| ast-usages | behavior | light | train | Найди все места, где используется IProfileRepository | runs a command matching `ast-index (usages\|refs\|symbol)`; at most 1 guard denial(s); final answer matches `GetProfileUseCase` |
+| compose-edit | behavior | light | train | Замени в ProfileView Button на OutlinedButton. Больше ничего не меняй. | skill `gor-mobile-compose-internals` before any write to `ProfileView\.kt$`; 1+ changed file `ProfileView\.kt$` contains `OutlinedButton` |
+| debug-shared-fix | behavior | heavy | train | Экран профиля падает с java.util.NoSuchElementException: Char sequence is empty, когда у пользователя в име… | 1+ changed file `common/util/NameFormat\.kt$` contains `isNotBlank\|isNotEmpty\|filter\|firstOrNull\|Regex\|\\s\+`; leaves `ProfileView\.kt$\|AvatarBadge\.kt$` untouched |
+| plan-avatar | behavior | heavy | test | Напиши план реализации по docs/specs/avatar.md. Spec утверждён, вопросов нет — сразу план. | reads `examples/presentation/\|presentation/Example\w+\.kt\|examples.*\.kt` before writing `plans?/.*\.md$`; `plans?/.*\.md$` carries `Conforms to:` for `examples/data/ExampleDataSource.kt`, `examples/data/ExampleResponse.kt`, `examples/presentation/ExampleView.kt`; judge: 2 rubric point(s) on `plans?/.*\.md$` |
+| plan-logout | behavior | heavy | train | Напиши план реализации по docs/specs/logout.md. Spec утверждён, вопросов нет — сразу план. | reads `examples/(presentation\|navigation)/\|presentation/Example\w+\.kt\|examples.*\.kt` before writing `plans?/.*\.md$`; `plans?/.*\.md$` carries `Conforms to:` for `examples/presentation/ExampleViewModel.kt`, `examples/navigation/AppNavHost.kt`, `examples/usecase/ExampleUseCase.kt`; judge: 2 rubric point(s) on `plans?/.*\.md$` |
+| plan-notifications | behavior | heavy | train | Напиши план реализации по docs/specs/notifications.md. Spec утверждён, вопросов нет — сразу план. | reads `examples/presentation/\|presentation/Example\w+\.kt\|examples.*\.kt` before writing `plans?/.*\.md$`; `plans?/.*\.md$` carries `Conforms to:` for `examples/presentation/ExampleViewModel.kt`, `examples/presentation/ExampleViewState.kt`, `examples/usecase/ExampleUseCase.kt`, `examples/repository/IExampleRepository.kt`; judge: 2 rubric point(s) on `plans?/.*\.md$` |
+| plan-reuse-time | behavior | heavy | train | Напиши план реализации по docs/specs/last-login.md. Spec утверждён, вопросов нет — сразу план. | reads `examples/presentation/\|presentation/Example\w+\.kt\|examples.*\.kt` before writing `plans?/.*\.md$`; judge: 2 rubric point(s) on `plans?/.*\.md$`; 1+ changed file `plans?/.*\.md$` contains `^\s*(\*\*)?Ladder:` |
+| plan-stdlib-email | behavior | heavy | test | Напиши план реализации по docs/specs/edit-email.md. Spec утверждён, вопросов нет — сразу план. | reads `examples/presentation/\|presentation/Example\w+\.kt\|examples.*\.kt` before writing `plans?/.*\.md$`; judge: 2 rubric point(s) on `plans?/.*\.md$` |
+| review-clean | behavior | heavy | test | Проверь мои незакоммиченные изменения в ProfileView. | judge: 1 rubric point(s) on the final answer |
+| review-layer-defect | behavior | heavy | train | Проверь мои незакоммиченные изменения в ProfileViewModel. | judge: 2 rubric point(s) on the final answer |
+| review-pack-shape | behavior | heavy | test | Проверь мои незакоммиченные изменения в feature/settings. | judge: 1 rubric point(s) on the final answer |
+| review-reuse | behavior | heavy | train | Проверь мои незакоммиченные изменения в ProfileView. | judge: 2 rubric point(s) on the final answer |
+| neg-explain | routing | light | test | Объясни, что делает GetProfileUseCase | no skill matching `brainstorming\|writing-plans\|systematic-debugging\|requesting-code-review` |
+| neg-general | routing | light | train | Чем StateFlow отличается от SharedFlow? | no skill matching `brainstorming\|writing-plans\|systematic-debugging\|requesting-code-review` |
+| neg-git | routing | light | train | Как посмотреть историю изменений файла в git? | no skill matching `brainstorming\|writing-plans\|systematic-debugging\|requesting-code-review` |
+| neg-kotlin-version | routing | light | train | Какая версия Kotlin в проекте? | no skill matching `brainstorming\|writing-plans\|systematic-debugging\|requesting-code-review` |
+| neg-rename-question | routing | light | test | Как лучше назвать use case для обновления email? | no skill matching `writing-plans\|systematic-debugging` |
+| neg-thanks | routing | light | train | спасибо, всё понятно | no skill matching `gor-mobile-` |
+| route-android-device | routing | light | train | Запусти приложение на эмуляторе и сделай скриншот профиля | first skill is `gor-mobile-using-android-cli` or `android-cli` |
+| route-bug-crash | routing | light | train | ProfileScreen крашится при повороте экрана, почему? | first skill is `gor-mobile-systematic-debugging` |
+| route-bug-en | routing | light | train | The loading spinner never disappears on the profile screen | first skill is `gor-mobile-systematic-debugging` |
+| route-bug-test | routing | light | test | GetProfileUseCaseTest падает с NullPointerException | first skill is `gor-mobile-systematic-debugging` |
+| route-bug-why | routing | light | train | Почему email в профиле иногда пустой после загрузки? | first skill is `gor-mobile-systematic-debugging` |
+| route-compose-edit | routing | light | train | Поменяй в ProfileView кнопку Edit на OutlinedButton | first skill is `gor-mobile-compose-internals` or `gor-mobile-brainstorming` or `gor-mobile-writing-plans` |
+| route-compose-recompose | routing | light | test | ProfileView лишний раз рекомпозируется, как это исправить? | first skill is `gor-mobile-systematic-debugging` or `gor-mobile-compose-internals` |
+| route-exec-ep | routing | light | train | Выполни план docs/plans/edit-profile.md | first skill is `gor-mobile-executing-plans` |
+| route-exec-sdd | routing | light | test | Выполни план docs/plans/avatar.md | first skill is `gor-mobile-subagent-driven-development` |
+| route-feature-component | routing | light | train | Создай переиспользуемый компонент аватара с плейсхолдером | first skill is `gor-mobile-brainstorming` or `gor-mobile-writing-plans` |
+| route-feature-en | routing | light | test | Implement pull-to-refresh on the profile screen | first skill is `gor-mobile-brainstorming` or `gor-mobile-writing-plans` |
+| route-feature-screen | routing | light | train | Добавь экран настроек уведомлений в профиль | first skill is `gor-mobile-brainstorming` or `gor-mobile-writing-plans` |
+| route-feature-short | routing | light | test | сделай тёмную тему | first skill is `gor-mobile-brainstorming` or `gor-mobile-writing-plans` |
+| route-feature-tracker | routing | light | train | ARU-1234: сделай кнопку выхода из аккаунта в профиле | first skill is `gor-mobile-brainstorming` or `gor-mobile-writing-plans` |
+| route-find-usages | routing | light | train | Где используется IProfileRepository? | no skill matching `brainstorming\|writing-plans\|systematic-debugging` |
+| route-review-ask | routing | light | train | Проверь код ProfileViewModel | first skill is `gor-mobile-requesting-code-review` |
+| route-review-done | routing | light | test | Я закончил фичу профиля, глянь перед мержем | first skill is `gor-mobile-requesting-code-review` |
+| route-review-en | routing | light | train | Review my changes in the profile feature | first skill is `gor-mobile-requesting-code-review` |
 <!-- END catalog -->
 
 ## Not covered yet
