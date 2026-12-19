@@ -4,7 +4,7 @@ import { mkdtempSync, writeFileSync, mkdirSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { execFileSync } from "node:child_process";
-import { grade, changedFiles } from "../lib/graders.mjs";
+import { grade, changedFiles, routingDecided } from "../lib/graders.mjs";
 import { parseJudge, buildJudgePrompt } from "../lib/judge.mjs";
 
 const events = [
@@ -134,4 +134,15 @@ test("router skill is ignored by skill graders", async () => {
   const only = [{ kind: "skill", name: "gor-mobile-using-superpowers" }];
   assert.equal((await grade({ no_skill: { matching: "using" } }, ctx({ events: only }))).pass, true);
   assert.equal((await grade({ first_skill: { any_of: ["gor-mobile-using-superpowers"] } }, ctx({ events: only }))).pass, false);
+});
+
+test("routingDecided: the router skill does not settle a routing case", () => {
+  const skill = (name) => ({ kind: "skill", name });
+  const first = [{ first_skill: { any_of: ["gor-mobile-systematic-debugging"] } }];
+  assert.equal(routingDecided(first, [skill("gor-mobile-using-superpowers")]), false);
+  assert.equal(routingDecided(first, [skill("gor-mobile-using-superpowers"), skill("gor-mobile-brainstorming")]), true);
+  const none = [{ no_skill: { matching: "^gor-mobile-(brainstorming|writing-plans)$" } }];
+  assert.equal(routingDecided(none, [skill("gor-mobile-ast-index")]), false);
+  assert.equal(routingDecided(none, [skill("gor-mobile-brainstorming")]), true);
+  assert.equal(routingDecided([{ file_matches: {} }], [skill("gor-mobile-brainstorming")]), false);
 });

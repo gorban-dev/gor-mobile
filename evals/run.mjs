@@ -9,7 +9,7 @@ import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 import { parseClaude } from "./lib/adapters/claude.mjs";
 import { parseCodex } from "./lib/adapters/codex.mjs";
-import { grade, changedFiles } from "./lib/graders.mjs";
+import { grade, changedFiles, routingDecided } from "./lib/graders.mjs";
 import { acquireLock, cleanupStale, codexTokenHoursLeft, dropVariant, prepareRun, prepareVariant, releaseLock, teardownRun } from "./lib/sandbox.mjs";
 
 const REPO = join(dirname(fileURLToPath(import.meta.url)), "..");
@@ -58,17 +58,20 @@ function loadCases() {
 
 const CHILDREN = new Set();
 
-function exec(cmd, args, { cwd, env, timeoutMs }) {
+function exec(cmd, args, { cwd, env, timeoutMs, stopWhen }) {
   return new Promise((resolve) => {
     const p = spawn(cmd, args, { cwd, env, stdio: ["ignore", "pipe", "pipe"], detached: true });
     CHILDREN.add(p);
     const killGroup = () => { try { process.kill(-p.pid, "SIGKILL"); } catch { /* already gone */ } };
     let out = "";
-    p.stdout.on("data", (d) => (out += d));
+    let timedOut = false, stopped = false;
+    p.stdout.on("data", (d) => {
+      out += d;
+      if (stopWhen && !stopped && stopWhen(out)) { stopped = true; killGroup(); }
+    });
     p.stderr.on("data", (d) => (out += d));
-    let timedOut = false;
     const t = setTimeout(() => { timedOut = true; killGroup(); }, timeoutMs);
-    p.on("close", (code) => { clearTimeout(t); CHILDREN.delete(p); killGroup(); resolve({ out, code, timedOut }); });
+    p.on("close", (code) => { clearTimeout(t); CHILDREN.delete(p); killGroup(); resolve({ out, code, timedOut, stopped }); });
   });
 }
 
@@ -104,7 +107,9 @@ async function runOnce(variant, kase, harness, n, resultsDir) {
     } else {
       const args = ["exec", "--json", "--skip-git-repo-check", "--ephemeral", "-s", "workspace-write", "-C", run.workdir, kase.prompt];
       if (values["codex-model"]) args.splice(1, 0, "-m", values["codex-model"]);
-      res = await exec("codex", args, { cwd: run.workdir, env: { ...variant.runEnv, CODEX_HOME: run.codexHome }, timeoutMs });
+      const routing = kase.graders.every((g) => ["first_skill", "no_skill"].includes(Object.keys(g)[0]));
+      const stopWhen = routing ? (out) => routingDecided(kase.graders, parseCodex(out.split("\n")).events) : undefined;
+      res = await exec("codex", args, { cwd: run.workdir, env: { ...variant.runEnv, CODEX_HOME: run.codexHome }, timeoutMs, stopWhen });
     }
     const duration_s = Math.round((Date.now() - started) / 100) / 10;
     const rawDir = join(resultsDir, variant.name, harness, kase.name);
@@ -115,7 +120,7 @@ async function runOnce(variant, kase, harness, n, resultsDir) {
     const ctx = { events, meta, workdir: run.workdir, changed: changedFiles(run.workdir) };
     const grades = [];
     for (const g of kase.graders) grades.push(await grade(g, ctx));
-    const error = res.timedOut ? "timeout" : sessionError(harness, meta) ?? (res.code !== 0 && events.length === 0 ? `exit ${res.code}` : undefined);
+    const error = res.timedOut ? "timeout" : res.stopped ? undefined : sessionError(harness, meta) ?? (res.code !== 0 && events.length === 0 ? `exit ${res.code}` : undefined);
     // A run the API refused says nothing about the variant: the caller drops it instead of scoring a failure.
     const infra = harness === "claude"
       ? (meta.limit_rejected ? "limit" : meta.api_error ? `api error ${meta.api_error}` : undefined)
@@ -126,7 +131,7 @@ async function runOnce(variant, kase, harness, n, resultsDir) {
         variant: variant.name, harness, case: kase.name, split: kase.split, run: n,
         pass: !error && grades.every((g) => g.pass), error, grades,
         cost_usd: meta.cost_usd, tokens: meta.input_tokens !== undefined ? meta.input_tokens + meta.output_tokens : undefined, model: meta.model,
-        duration_s, turns: meta.turns
+        duration_s, turns: meta.turns, stopped_at_skill: res.stopped || undefined
       }
     };
   } finally {

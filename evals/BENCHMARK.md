@@ -71,6 +71,10 @@ plan-execution routing case $0.30–0.46 (three turns), an ast-index case
 $0.13–0.19, the Compose edit $0.34–0.46, a debugging fix $0.65–0.79, a plan
 $2.66–3.91 (49–68 turns, 4–6 minutes). Reviews were not measured.
 
+Codex has no turn cap, so the runner stops a Codex routing run when the skill
+choice is visible in its output. Such a row carries `stopped_at_skill` and no
+token count: Codex reports usage at the end of a turn the run never reaches.
+
 The light set is a regression check. Both 0.5.3 and 0.6.0 pass 27 of 27, so it
 cannot show an improvement, only a break.
 
