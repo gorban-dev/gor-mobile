@@ -47,12 +47,36 @@ other: dollars against tokens, different models, different tool sets.
 3. Once per machine and after any change to `setup` / `init` / `uninstall`:
    `bash evals/probe-isolation.sh`. It proves a variant install leaves the real
    `~/.claude`, `~/.codex` and `~/.gor-mobile` byte-identical.
-4. Ask the user for a cost cap if they gave none. Claude: dollars for
-   `--max-cost-usd`. Codex: the cap does not apply (no dollar figure), so agree
-   on `--runs` instead.
+4. Budget in usage windows, not dollars. On a subscription `--max-cost-usd`
+   protects nothing: the runner stops launching runs when the five-hour window
+   reaches `--limit-ceiling` (default 0.7) or a weekly window reaches
+   `--weekly-ceiling` (default 0.9). Lower the ceiling when the user works in
+   the same window. Codex reports no windows: agree on `--tier` and `--runs`.
 5. From here until the report is written, do not edit `templates/`, `src/`,
    `dist/` or `evals/cases/`: every run installs from the working tree, and an
    edit in the middle mixes two versions into one variant.
+
+## Two sizes
+
+| | Light check | Full run |
+|---|---|---|
+| Flag | default (`--tier light`) | `--tier all` |
+| Cases | 27: routing, ast-index, one Compose edit | all 37: adds plans, reviews, debugging |
+| Answers | did a change break skill routing or tool choice | did plans, reviews and fixes get better or worse |
+| When | after any change to templates | before a release |
+| Measured on Claude Code 2.1.353, Fable 5.2, one run per case | 54 runs, 1 min 53 s, $10.68, about a fifth of a five-hour window; half of that once the release rows are cached | not completed; 13 runs with six plans cost $23.62 and half a window |
+
+What one run costs there: a routing case $0.19 (one turn, 2 s), a
+plan-execution routing case $0.30–0.46 (three turns), an ast-index case
+$0.13–0.19, the Compose edit $0.34–0.46, a debugging fix $0.65–0.79, a plan
+$2.66–3.91 (49–68 turns, 4–6 minutes). Reviews were not measured.
+
+The light set is a regression check. Both 0.5.3 and 0.6.0 pass 27 of 27, so it
+cannot show an improvement, only a break.
+
+Rows of a released ref are cached under `evals/results/cache/` and reused by
+later runs against the same ref while the case, the harness code, the fixture
+and the client version stay the same. `--no-cache` measures them again.
 
 ## Run
 
@@ -60,7 +84,7 @@ Replace `<h>` with your harness and `<base>` with the last release tag.
 
 1. **Pilot — one case, one run per variant.**
 
-       node evals/run.mjs --variant base=<base> --variant cand=. --harness <h> --split all --case route-bug-en --runs 1
+       node evals/run.mjs --variant base=<base> --variant cand=. --harness <h> --split all --case route-bug-en --runs 1 --no-cache
 
 2. **Validity gate.** The pilot row for `cand` must carry no `error`, and its
    raw transcript must show that gor-mobile reached the subject:
@@ -72,31 +96,42 @@ Replace `<h>` with your harness and `<base>` with the last release tag.
    Stop here and report "harness invalid" with the transcript path. Numbers
    from such a run describe the bare client, not gor-mobile.
 
-3. **Noise, first time on a machine or after a client upgrade.** Same version
-   against itself:
+3. **Light check.**
 
-       node evals/run.mjs --variant a=. --variant b=. --harness <h> --split all --runs 3
-       node evals/report.mjs evals/results/<stamp>/scores.jsonl --base a --cand b
+       node evals/run.mjs --variant base=<base> --variant cand=. --harness <h> --split all --runs 1 --concurrency 3
 
-   Threshold for step 5 = max(2 × |train Δ|, 2 × |test Δ|, 5 percentage points).
+   For a release add `--tier all`. Expect it to span more than one five-hour
+   window on a large model: the runner stops at the ceiling, exits 3 and
+   prints the command that continues the same run later:
 
-4. **Full run.**
+       node evals/run.mjs --resume evals/results/<stamp>
 
-       node evals/run.mjs --variant base=<base> --variant cand=. --harness <h> --split all --runs 3 --max-cost-usd <cap>
+   A resumed run restores its own arguments and refuses to continue when
+   `templates/`, `dist/`, `bin/` or `package.json` changed in between. A run
+   the API refused (usage limit, overload) is dropped, not scored.
 
-5. **Report.**
+4. **Report.**
 
-       node evals/report.mjs evals/results/<stamp>/scores.jsonl --base base --cand cand --noise <threshold>
+       node evals/report.mjs evals/results/<stamp>/scores.jsonl --base base --cand cand
 
    It writes `evals/results/<stamp>/report.md` with the verdict: `keep` (train
    and test both up), `revert` (a regression beyond noise on either split, or
-   train up with test flat), `noise` (no detectable change).
+   train up with test flat), `noise` (no detectable change). The default noise
+   threshold is 5 percentage points. With one run per case any failed case
+   deserves a look at its transcript before it is called a regression.
 
-6. **Record the run and open the dashboard.** Only for a full run from step 4:
-   add `--record` to the command of step 5. It appends one line per client to
-   `evals/history/<h>.jsonl` and rewrites `evals/results/dashboard.html`. The
-   command refuses a pilot (`--case`), a noise run (same version twice) and a
-   run without both splits. Give the user the dashboard path.
+5. **Noise, only before trusting a small delta of a full run.** Same version
+   against itself, then pass `--noise max(2 × |train Δ|, 2 × |test Δ|, 0.05)`
+   to the report:
+
+       node evals/run.mjs --variant a=. --variant b=. --harness <h> --split all --tier all --runs 3
+
+6. **Record the run and open the dashboard.** Add `--record` to the command of
+   step 4. A light run goes to `evals/history/<h>-light.jsonl`, a full run to
+   `evals/history/<h>.jsonl`: two trends, because the case sets differ. The
+   command refuses a pilot (`--case`), a noise run (same version twice), a run
+   without both splits and an incomplete run. Give the user the path to
+   `evals/results/dashboard.html`.
 
 ## Rules for the operator
 
@@ -120,7 +155,9 @@ Same fields, same order, for both clients:
     Client:   <claude|codex> <CLI version>, model(s) <from rows>
     Tree:     <short sha> + <N> uncommitted files; base <tag>
     Validity: gor-mobile present in the pilot transcript — yes/no
+    Size:     light | all; <scored> of <planned> cells, <N> reused from cache
     Runs:     <rows> total, <errors> with an error
+    Limits:   usage windows after the last run, as the runner printed them
     Noise:    <threshold> percentage points (measured <date> / default 5)
     Verdict:  keep | revert | noise
     Quality:  train Δ <mean> [<lo>, <hi>] n=<cases>; test Δ <mean> [<lo>, <hi>] n=<cases>
@@ -135,7 +172,8 @@ did not run.
 
 ## History and dashboard
 
-`evals/history/claude.jsonl` and `evals/history/codex.jsonl` are committed: one
+The files under `evals/history/` are committed (`claude.jsonl`, `codex.jsonl`
+for full runs, `claude-light.jsonl`, `codex-light.jsonl` for light checks): one
 line per recorded run with the tree it measured, the client and model, the
 verdict, the deltas with their intervals, cost, time, turns and the pass rate
 of every case. They are the memory of the benchmark across versions — commit
@@ -210,6 +248,10 @@ that a gate held or the right file changed.
   with per-task review and the fix loop, the final cross-review.
 - Codex Plan mode and the Claude clear-context handoff.
 - Anything on a repository larger than the `android-app` fixture.
+- A change of the rules pack. The skills name `$HOME/.gor-mobile/rules/` and a
+  subject keeps the real `HOME` for its login, so every variant reads the pack
+  installed on the operator's machine (134 of 212 file reads in the plan runs
+  of 2026-12-19), not the one in the variant's sandbox.
 
 A green benchmark says the routing and the gates above held on a small app. It
 does not say the uncovered parts work.

@@ -3,9 +3,10 @@
 Measures gor-mobile templates on Claude and Codex: which skill a prompt routes to, and whether the gates (examples-first `Conforms to:`, docs-first, ast-index guard, compose-internals) hold.
 
     bash evals/probe-isolation.sh                     # once per machine / after setup changes
-    node evals/run.mjs --variant base=HEAD --variant cand=. --split train --runs 3
+    node evals/run.mjs --variant base=<tag> --variant cand=. --split all --runs 1   # light check, 27 cases; --tier all for all 37
     node evals/report.mjs evals/results/<stamp>/scores.jsonl --base base --cand cand --noise 0.05
-    node evals/report.mjs … --record                  # full runs only: append to evals/history/, rebuild the dashboard
+    node evals/run.mjs --resume evals/results/<stamp> # continue a run the usage limit stopped
+    node evals/report.mjs … --record                  # complete runs only: append to evals/history/, rebuild the dashboard
     node evals/dashboard.mjs                          # evals/history/*.jsonl → evals/results/dashboard.html
     npm run test:evals                                # unit tests for adapters, graders, stats
 

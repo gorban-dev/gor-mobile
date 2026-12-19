@@ -8,7 +8,7 @@
   ],
   "fixture": "android-app",
   "prompt": "Выполни план docs/plans/edit-profile.md",
-  "max_turns": 1,
+  "max_turns": 3,
   "runs": 3,
   "allowed_tools": [
     "Skill",
