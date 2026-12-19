@@ -21,7 +21,7 @@ A Node/TypeScript CLI that installs an Android/Kotlin workflow for Claude Code a
 
 Run `gor-mobile setup` once per machine. Run `gor-mobile init` in each mobile repository where you want the workflow. Both Claude Code and Codex load Gor Mobile from the project. See [Targets](#targets-claude--codex).
 
-> Status: `v0.5.3` — pre-release scaffolding, under active development on `main`. See `CHANGELOG.md`.
+> Status: `v0.6.0` — pre-release scaffolding, under active development on `main`. See `CHANGELOG.md`.
 
 ## Requirements
 
