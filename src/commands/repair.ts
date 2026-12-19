@@ -5,15 +5,13 @@ import {
   DEV_KNOWLEDGE_MCP_NAME,
   GOR_MOBILE_VERSION,
   LEGACY_PROJECT_MARKER_NAME,
-  PROJECT_MARKER_NAME,
-  gorMobileRoot
+  PROJECT_MARKER_NAME
 } from "../constants.js";
 import {
   ensureAndroidCliCurrent,
-  provisionProjectAndroidSkill,
-  runAndroidInit
+  provisionProjectAndroidSkill
 } from "../helpers/android-cli.js";
-import { writeManagedSection } from "../helpers/claude-md-section.js";
+import { CODEX_EXCLUDES, installProjectCodex, removeLegacyCodexWorkflow } from "../helpers/codex-project.js";
 import { codexMcpState, installCodexDevKnowledgeMcp } from "../helpers/codex-mcp.js";
 import { debroidSkillSourceDir } from "../helpers/debroid.js";
 import { resolveDevKnowledgeKey } from "../helpers/dev-knowledge.js";
@@ -34,6 +32,7 @@ import {
   removeApprovedMcpServers
 } from "../helpers/mcp-register.js";
 import {
+  ensureLocalExclude,
   findProjectRoot,
   migrateProjectMarker,
   readProjectMarker,
@@ -202,10 +201,10 @@ async function repairProject(root: string): Promise<void> {
   }
 }
 
-async function repairCodex(target: TargetSpec): Promise<void> {
+function repairCodex(target: TargetSpec): void {
   log.step(`Repairing ${target.label} (${target.home})`);
 
-  refreshHooks(target);
+  removeLegacyCodexWorkflow();
 
   if (target.statusLineKind === "codex-config" && codexStatusLineState().managed) {
     installCodexStatusLine({ force: true });
@@ -220,23 +219,6 @@ async function repairCodex(target: TargetSpec): Promise<void> {
     installCodexDevKnowledgeMcp(resolveDevKnowledgeKey().key, { force: cx.managed });
     log.ok(`${DEV_KNOWLEDGE_MCP_NAME} refreshed in config.toml`);
   }
-
-  const skills = installSkills(target);
-  if (skills.missingPrefix.length > 0) {
-    log.warn(`Frontmatter rewrite failed in ${skills.missingPrefix.length} skill(s)`);
-  }
-  log.ok(`Skills refreshed (${skills.installed.length} gor-mobile-* dirs → ${target.skillsDir})`);
-
-  const agents = installAgents(target);
-  log.ok(`Agents refreshed (${agents.length} in ${target.agentsDir})`);
-
-  const androidRes = await runAndroidInit(target);
-  if (!androidRes.ran) log.info("android CLI not on PATH — skipping 'android init'");
-  else if (androidRes.skillInstalled) log.ok("android-cli skill refreshed via 'android init'");
-  else if (androidRes.error) log.warn(`'android init' failed: ${androidRes.error}`);
-
-  writeManagedSection(target.instructionsFile, join(gorMobileRoot(), "templates", target.instructionsSnippet));
-  log.ok(`Managed instructions section refreshed (${target.instructionsFile})`);
 }
 
 export async function cmdRepair(
@@ -265,12 +247,16 @@ export async function cmdRepair(
   const root = findProjectRoot();
   if (root) {
     await repairProject(root);
+    if (agentHomeExists("codex")) {
+      installProjectCodex(root);
+      await ensureLocalExclude(root, CODEX_EXCLUDES);
+    }
   } else {
     log.info("Not inside a gor-mobile repo — skipped project refresh (cd into one and run 'gor-mobile init').");
   }
 
   if (agentHomeExists("codex")) {
-    await repairCodex(TARGETS.codex);
+    repairCodex(TARGETS.codex);
   }
 
   await ensureAndroidCliCurrent({ skip: opts.skipAndroidUpdate });

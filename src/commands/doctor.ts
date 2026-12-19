@@ -10,12 +10,14 @@ import {
   GOR_MOBILE_RULES_DIR,
   GOR_MOBILE_TEMPLATES_DIR,
   GOR_MOBILE_VERSION,
+  gorMobileRoot,
   LEGACY_PROJECT_MARKER_NAME,
   PROJECT_MARKER_NAME,
   SECTION_BEGIN
 } from "../constants.js";
 import { androidCliSkillInstalled, smokeTestContract } from "../helpers/android-cli.js";
 import { ANDROID_CONTRACT } from "../android-contract.js";
+import { hasStandaloneSuperpowers, projectSuperpowersDisabled } from "../helpers/codex-project.js";
 import { codexMcpState } from "../helpers/codex-mcp.js";
 import { KEY_SOURCE_LABEL, resolveDevKnowledgeKey } from "../helpers/dev-knowledge.js";
 import { SDD_SCRIPT_NAMES } from "../helpers/install-assets.js";
@@ -27,8 +29,10 @@ import {
 import {
   codexCompanionAllowEntry,
   countManagedHooks,
+  hookMatchesTemplate,
   sddScriptsAllowEntry,
-  AGENT_PERMISSION_ENTRIES
+  AGENT_PERMISSION_ENTRIES,
+  CROSS_REVIEW_HELPER_ENTRY
 } from "../helpers/settings-merge.js";
 import { LEGACY_RUNNER_AGENT } from "../helpers/workflows-legacy.js";
 import { statusLineState } from "../helpers/settings-statusline.js";
@@ -47,7 +51,7 @@ import {
 import { artifactInventory } from "../helpers/state-artifacts.js";
 import { readManifest } from "../helpers/rules-pack.js";
 import {
-  TARGETS,
+  projectCodexSpec,
   agentHomeExists,
   projectClaudeSpec,
   type TargetSpec
@@ -89,6 +93,8 @@ function checkHooks(target: TargetSpec): void {
       log.warn(`${hookType} hook NOT registered — run 'gor-mobile repair'`);
     } else if (n > 1) {
       log.warn(`${hookType} has ${n} duplicate managed entries — run 'gor-mobile repair'`);
+    } else if (!hookMatchesTemplate(hookType, target)) {
+      log.warn(`${hookType} hook differs from the installed template — run 'gor-mobile repair'`);
     } else {
       log.ok(`${hookType} hook registered`);
     }
@@ -148,6 +154,7 @@ function checkHookTemplates(): void {
     "session-start-hook.sh",
     "user-prompt-submit-hook.sh",
     "ast-index-guard-hook.sh",
+    "agents-md-snippet-codex.md",
     "claude-md-snippet.md"
   ];
   let ok = true;
@@ -188,9 +195,9 @@ async function verboseHookEmulation(target: TargetSpec): Promise<void> {
     const input =
       label === "PreToolUse"
         ? JSON.stringify({
-            tool_name: "Grep",
+            tool_name: target.id === "codex" ? "Bash" : "Grep",
             cwd: process.cwd(),
-            tool_input: { pattern: "gor-mobile doctor probe" }
+            tool_input: target.id === "codex" ? { command: "git status --short" } : { pattern: "gor-mobile doctor probe" }
           })
         : JSON.stringify({
             cwd: process.cwd(),
@@ -202,7 +209,8 @@ async function verboseHookEmulation(target: TargetSpec): Promise<void> {
       input,
       env: {
         ...process.env,
-        GORM_SKILLS_DIR: target.skillsDir
+        GORM_DIAGNOSTIC: "1",
+        GORM_CODEX: target.id === "codex" ? "1" : ""
       }
     });
     if (result.exitCode !== 0) {
@@ -219,14 +227,20 @@ async function verboseHookEmulation(target: TargetSpec): Promise<void> {
       // fail-open is not misread as a broken hook.
       const probeDir = mkdtempSync(join(tmpdir(), "gorm-guard-probe-"));
       try {
-        mkdirSync(join(probeDir, ".claude", "rules"), { recursive: true });
-        writeFileSync(join(probeDir, ".claude", "rules", "ast-index.md"), "");
+        if (target.id === "codex") {
+          mkdirSync(join(probeDir, ".gor-mobile"));
+          writeFileSync(join(probeDir, ".gor-mobile", "marker.json"), "{}");
+          writeFileSync(join(probeDir, ".gor-mobile", "ast-index.ready"), "");
+        } else {
+          mkdirSync(join(probeDir, ".claude", "rules"), { recursive: true });
+          writeFileSync(join(probeDir, ".claude", "rules", "ast-index.md"), "");
+        }
         const deny = await execa("bash", [path], {
           reject: false,
           input: JSON.stringify({
-            tool_name: "Grep",
+            tool_name: target.id === "codex" ? "Bash" : "Grep",
             cwd: probeDir,
-            tool_input: { pattern: "getFormatValue" }
+            tool_input: target.id === "codex" ? { command: "rg getFormatValue" } : { pattern: "getFormatValue" }
           })
         });
         if (deny.exitCode === 2) {
@@ -273,21 +287,28 @@ function verboseSkillsFrontmatter(target: TargetSpec): void {
   }
   let count = 0;
   let bad = 0;
-  for (const entry of readdirSync(target.skillsDir)) {
-    if (!entry.startsWith("gor-mobile-")) continue;
+  const templates = join(gorMobileRoot(), "templates", "skills");
+  for (const dir of readdirSync(templates, { withFileTypes: true })) {
+    if (!dir.isDirectory()) continue;
+    const entry = `gor-mobile-${dir.name}`;
     const skillMd = join(target.skillsDir, entry, "SKILL.md");
-    if (!existsSync(skillMd)) continue;
     count++;
-    const content = readFileSync(skillMd, "utf8");
-    if (!/^name: gor-mobile-/m.test(content)) {
+    if (!existsSync(skillMd)) {
       bad++;
-      log.warn(`  ${skillMd} missing 'name: gor-mobile-' prefix`);
+      log.warn(`Missing skill: ${skillMd}`);
+      continue;
+    }
+    const content = readFileSync(skillMd, "utf8");
+    const header = /^---\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)/.exec(content)?.[1] ?? "";
+    if (!header.split(/\r?\n/).includes(`name: ${entry}`) || !/^description:[ \t]+\S/m.test(header)) {
+      bad++;
+      log.warn(`  ${skillMd} needs matching name and description`);
     }
   }
   if (bad === 0) {
-    log.ok(`Skills frontmatter OK (${count} SKILL.md files, all prefixed)`);
+    log.ok(`Skills frontmatter OK (${count} SKILL.md files, names and descriptions present)`);
   } else {
-    log.warn(`Skills frontmatter: ${bad} of ${count} missing prefix — run 'gor-mobile repair'`);
+    log.warn(`Skills frontmatter: ${bad} of ${count} missing or invalid — run 'gor-mobile repair'`);
   }
 }
 
@@ -327,7 +348,7 @@ function verboseContractLint(target: TargetSpec): void {
 function checkAgentAllowlist(target: TargetSpec): void {
   const settings = readJsonSafe<ManagedSettings>(target.hooksFile, {});
   const allow = settings.permissions?.allow ?? [];
-  const expected = [...AGENT_PERMISSION_ENTRIES, sddScriptsAllowEntry()];
+  const expected = [...AGENT_PERMISSION_ENTRIES, sddScriptsAllowEntry(), CROSS_REVIEW_HELPER_ENTRY];
   const missing = expected.filter((e) => !allow.includes(e));
   if (missing.length > 0) {
     log.warn(`permission allowlist incomplete (${missing.length} missing) — run 'gor-mobile repair'`);
@@ -360,7 +381,9 @@ function checkTarget(target: TargetSpec): void {
   checkFile(target.hooksFile, target.hooksKind === "codex-hooks-json" ? "hooks.json" : "settings file");
   checkHooks(target);
   checkFile(target.agentsDir, "agents/");
-  if (androidCliSkillInstalled(target.skillsDir)) {
+  if (target.id === "codex") {
+    checkFile(join(target.agentsDir, "gor-mobile-code-reviewer.toml"), "Codex reviewer");
+  } else if (androidCliSkillInstalled(target.skillsDir)) {
     log.ok(`android-cli skill installed in ${target.skillsDir}`);
   } else if (androidCliPath()) {
     log.warn("android-cli skill missing — run 'gor-mobile repair'");
@@ -380,7 +403,7 @@ function checkTarget(target: TargetSpec): void {
   if (target.instructionsFile) checkInstructionsSection(target);
   if (target.statusLineKind === "claude-command") checkStatusLine();
   else if (target.statusLineKind === "codex-config") checkCodexStatusLine();
-  if (target.scope === "project") checkAgentAllowlist(target);
+  if (target.id === "claude" && target.scope === "project") checkAgentAllowlist(target);
 }
 
 function checkProject(root: string): TargetSpec {
@@ -479,10 +502,10 @@ export async function cmdDoctor(opts: DoctorOptions = {}): Promise<void> {
   } else {
     log.info("  → debroid = runtime Android debugging for agents (optional) — run 'gor-mobile setup'");
   }
-  reportDep("jq", which("jq"), false);
+  reportDep("jq", which("jq"), true);
   if (!which("jq")) {
     log.info(
-      "  → jq powers the status line AND the ast-index guard hook (guard fails open without it) — brew install jq"
+      "  → jq is required for SessionStart, UserPromptSubmit and the search guard — brew install jq"
     );
   }
   const dk = resolveDevKnowledgeKey();
@@ -510,8 +533,17 @@ export async function cmdDoctor(opts: DoctorOptions = {}): Promise<void> {
   }
 
   if (agentHomeExists("codex")) {
-    log.step("Codex integration (user-level)");
-    checkTarget(TARGETS.codex);
+    if (root) {
+      log.step("Codex project");
+      log.info("File checks only. Verify hook trust with /hooks and skill discovery with /skills in the Codex CLI.");
+      const target = projectCodexSpec(root);
+      checkTarget(target);
+      emulationTargets.push(target);
+      if (hasStandaloneSuperpowers()) log.warn("Standalone Superpowers is visible independently of the plugin override");
+      if (!projectSuperpowersDisabled(root)) log.warn("Local Superpowers override missing — run gor-mobile repair");
+    }
+    log.step("Codex machine settings");
+    checkCodexStatusLine();
     const cx = codexMcpState();
     if (!cx.present) {
       log.warn(`${DEV_KNOWLEDGE_MCP_NAME} missing from config.toml — run 'gor-mobile mcp'`);
@@ -522,7 +554,6 @@ export async function cmdDoctor(opts: DoctorOptions = {}): Promise<void> {
         `${DEV_KNOWLEDGE_MCP_NAME} registered (${cx.hasLiteralKey ? "http_headers" : "env_http_headers"})`
       );
     }
-    emulationTargets.push(TARGETS.codex);
   }
 
   if (opts.verbose) {

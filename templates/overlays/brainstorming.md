@@ -11,19 +11,14 @@ Before producing the spec, load `core` + `architecture` sections from
 are governed by the **Examples-first gate** below — a MANDATORY read of the
 example `.kt` files themselves, not a conditional glance at their index.
 
-Brainstorming stays on main Claude — the analysis/judgment work is the
-whole point of this skill. No local-LLM offload here.
+Keep design decisions and the conversation with the user in the main session.
 
 Spec output path: `.gor-mobile/specs/YYYY-MM-DD-<topic>-design.md`
 (rewritten from the upstream `docs/superpowers/...` at install time —
 gor-mobile is a branded superset, not a pass-through).
 
-The `.gor-mobile/` directory is the project-local workspace for spec
-and plan artefacts. It should be gitignored — these are scratch files
-used during development. If `.gor-mobile/` (or `.gor-mobile`) is not
-yet listed in the project `.gitignore`, append it silently and leave
-the modification uncommitted in the working tree. Do NOT run
-`git commit` for this — the user owns all commit decisions.
+In read-only planning, keep the spec in chat until approval. Use the
+project-local workspace when writable. Respect existing Git exclusions.
 
 ### Docs-first gate (spec phase) — MANDATORY before proposing any SDK/vendor API
 

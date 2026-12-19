@@ -2,6 +2,7 @@
 # init must refuse directories that are clearly not mobile projects, prompt on
 # empty ones (greenfield is supported), and stay silent on real projects.
 set -uo pipefail
+unset CODEX_HOME CLAUDE_CONFIG_DIR GOR_MOBILE_ROOT
 
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 CLI="$REPO_ROOT/bin/gor-mobile"

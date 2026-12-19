@@ -13,7 +13,7 @@ Assume they are a skilled developer, but know almost nothing about our toolset o
 
 **Announce at start:** "I'm using the writing-plans skill to create the implementation plan."
 
-**Save plans to:** `docs/superpowers/plans/YYYY-MM-DD-<feature-name>.md`
+**When writes are allowed, save plans to:** `docs/superpowers/plans/YYYY-MM-DD-<feature-name>.md`
 - (User preferences for plan location override this default)
 
 ## Scope Check
@@ -121,7 +121,11 @@ After writing the complete plan, look at the spec with fresh eyes and check the 
 
 **3. Type consistency:** Do the types, method signatures, and property names you used in later tasks match what you defined in earlier tasks? A function called `clearLayers()` in Task 3 but `clearFullLayers()` in Task 7 is a bug.
 
-**4. Run every verification command.** Not read — RUN, on the current clean tree, before the plan ships. A command that fails on an unmodified tree cannot say anything about a task's diff: the executor reads its failure as broken code and burns fix rounds on code that is fine. Field case: a plan's `xcodebuild -destination 'generic/platform=iOS Simulator'` demanded an architecture slice the project had stopped building three weeks earlier — the executor "fixed" its own correct code three times before testing the baseline. Same for deploy and CLI commands: check the flags against `--help`, because a CLI that rejects an unknown option by printing help and exiting 0 reads as success. A command you could not run is not a verification step — replace it or mark the step manual.
+**4. Validate every verification command.** In read-only planning, inspect
+the relevant build files and CLI help. Mark commands with side effects as
+pending and run them on the untouched baseline after approval, before Task 1.
+When execution is allowed, run the checks on the clean tree before handoff.
+A command that fails on an unmodified tree cannot say anything about a task's diff: the executor reads its failure as broken code and burns fix rounds on code that is fine. Field case: a plan's `xcodebuild -destination 'generic/platform=iOS Simulator'` demanded an architecture slice the project had stopped building three weeks earlier — the executor "fixed" its own correct code three times before testing the baseline. Same for deploy and CLI commands: check the flags against `--help`, because a CLI that rejects an unknown option by printing help and exiting 0 reads as success. A command you could not run is not a verification step — replace it or mark the step manual.
 
 **5. Resolve every path the plan cites.** Reference files, rules files, example files, spec paths: each one either exists on disk right now or does not belong in the plan. A cited path that resolves to nothing sends the implementer looking for a file that was never there.
 
@@ -147,9 +151,7 @@ task list is final, taking the first row that matches:
 3. **The tasks are self-contained** — each states its inputs, its result and
    its verification, and every decision a later task needs can be written
    into a brief or the progress checkpoint → **subagent-driven-development**.
-   The bounded scope is what a fresh prompt buys: a reason to isolate the
-   implementer and run it on a cheaper model, not a promise of higher
-   correctness or parallel speed.
+   A self-contained brief lets each implementer work independently.
 4. **Anything else** (mixed, small, no clear delegation boundary) →
    **executing-plans**.
 
@@ -166,8 +168,8 @@ lets them choose.
 
 ## Execution Handoff
 
-After saving the plan, hand off to execution through the gor-mobile overlay's
-handoff seam below (checkpoint + plan-approval dialog). Execution runs the
+After preparing the plan, hand off to execution through the gor-mobile overlay's
+handoff below (checkpoint and approval). Execution runs the
 sub-skill named in the plan header's `**Execution mode:**` line —
 superpowers:subagent-driven-development (fresh implementer per task, one
 combined review per task, bounded fix loop, final review gate) or

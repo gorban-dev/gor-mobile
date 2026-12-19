@@ -16,8 +16,8 @@ import { hasManagedHooksInFile } from "./helpers/settings-merge.js";
 
 export type TargetId = "claude" | "codex";
 
-// user  = agent home (~/.claude, ~/.codex) — Codex only, plus Claude legacy.
-// project = <repo>/.claude with settings.local.json — the Claude install mode.
+// user  = agent home (~/.claude, ~/.codex) — machine integrations and legacy workflow cleanup.
+// project = <repo>/.claude or <repo>/.codex.
 export type TargetScope = "user" | "project";
 
 export type HooksKind = "claude-settings" | "codex-hooks-json";
@@ -170,4 +170,17 @@ export function parseTargetFlag(raw: string): TargetId[] {
     throw new Error("no valid targets in --target (expected claude and/or codex)");
   }
   return out;
+}
+
+export function projectCodexSpec(root: string): TargetSpec {
+  const home = join(root, ".codex");
+  return {
+    ...TARGETS.codex, scope: "project", home,
+    skillsDir: join(root, ".agents", "skills"),
+    agentsDir: join(home, "agents"),
+    hooksFile: join(home, "hooks.json"),
+    instructionsFile: "",
+    supportsStatusLine: false,
+    statusLineKind: null
+  };
 }

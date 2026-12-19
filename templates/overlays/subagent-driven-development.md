@@ -24,16 +24,10 @@ Before dispatching the implementer subagent, load rules from
 Rules-pack is user-replaceable via `gor-mobile rules use <url>` — read from
 manifest, never hardcode filenames.
 
-### Model assignment
+### Implementer dispatch
 
-The implementer subagent runs on Sonnet via Claude Code's own Task tool —
-no external inference, no local model. Dispatch:
-
-    Task(
-      subagent_type = "general-purpose",
-      model         = "sonnet",
-      prompt        = <implementer-prompt>
-    )
+Use a fresh native subagent with `implementer-prompt.md`. Include the
+complexity signals from the task brief and let the harness choose the model.
 
 The `<implementer-prompt>` must contain:
 - **Allowed paths** — exact file paths (Create + Modify + Test) the task
@@ -72,28 +66,9 @@ layer-touching task without its `Conforms to:` files attached is the
 dispatch defect the reviewer's examples tripwire exists to catch: the
 defect still surfaces, but as a fix round instead of a correct first pass.
 
-**Escalate to the session model** (omit `model` — the subagent inherits the
-user's default main model) when any of:
-- The task carries a design decision (plan marks it as "design" or
-  "human review required").
-- The subagent returns blocked/failed twice on the same scope.
-- Scope exceeds 6 files or crosses module boundaries unpredictably.
-
-Surface-level checks (lint-like summaries, "does this file compile-look
-right") can drop to `model = "haiku"` when explicitly called out.
-
-On Codex (0.153.4+) `spawn_agent` takes `model` and `reasoning_effort`
-per dispatch; when the harness exposes only the effort, map the tiers to
-`model_reasoning_effort`: haiku → `low`, sonnet → `medium`, session model
-→ `high`. Record the model the usage actually reports — a child can land
-on a different model than the UI shows.
-
-Always run the verification step yourself (orchestrator) after the
-subagent returns — do not trust its self-report. A Sonnet "DONE" without
-a passing Gradle run is not DONE.
-
-Tests are Gradle:
-`./gradlew :<module>:test --tests "*<Name>Test*"`.
+Reassess the scope after repeated blockers or unexpected module boundaries.
+Keep design decisions and human approvals with the controller. Always run
+the task's verification yourself when the implementer returns.
 
 ### No test paths by default (delta)
 
@@ -109,13 +84,9 @@ Doc paths land in the gitignored project-local workspace:
 `.gor-mobile/specs/YYYY-MM-DD-<topic>-design.md`
 `.gor-mobile/plans/YYYY-MM-DD-<feature>.md`.
 
-### Review routing — ONE combined review per task, Codex once at the end
+### Review routing
 
-Each task gets exactly **one** review dispatch; the final full-implementation
-review routes through `requesting-code-review`. The distinction is
-load-bearing for the Codex second opinion:
-
-- **Combined per-task review** — dispatch `Agent(gor-mobile-code-reviewer)`
+- **Combined per-task review** — dispatch `gor-mobile-code-reviewer`
   directly, once per task, with `./combined-review-prompt.md`, which carries
   BOTH checklists as two separate report sections:
   1. **Spec compliance** — code vs the task spec **verbatim**, including
@@ -138,29 +109,16 @@ load-bearing for the Codex second opinion:
   without a concrete task-specific reason; no asking the reviewer to
   re-run the Gradle verification you already ran green — state that it
   passed, the reviewer's job is code-level inspection.
-  Per-task reviews run the gor-mobile reviewer **only — no Codex**. Codex
-  reviewing half-built, mid-plan state at every task is low signal and the
-  main source of token/time overrun; it is deferred to one pass at the end.
-- **Tier by task category:**
-  - **Non-behavioral** task (wiring / DI / resources / UI-flag — no
-    input→output or state-transition logic) → downgrade the dispatch to
-    `model = "haiku"` (Codex: effort `low`) with a reduced checklist:
-    allowed-paths respected, compiles, diff shape vs the reference files.
-    Nothing else.
-  - Default → `model = "sonnet"` (Codex: `medium`).
-  - Escalation triggers (diff > ~400 LOC in one task,
-    security/auth/payments/crypto/IPC, explicit deep-review ask) → the deep
-    tier: same agent, `model` omitted (session model), the extra-scrutiny
-    paragraph from the `requesting-code-review` overlay at the top of the
-    prompt.
+  Keep the second harness out of per-task reviews and fix rounds.
+- **Review depth** follows risk. For non-behavioral wiring or resource
+  changes, focus on allowed paths, compilation and shape. For large or
+  sensitive diffs and explicit deep reviews, prepend the extra-scrutiny
+  paragraph from `gor-mobile-requesting-code-review`.
 
-**Fix-loop routing (the skill body's The Fix Loop, mapped to gor-mobile):**
+**Fix-loop routing**
 
-- **Scoped re-review** = `Agent(gor-mobile-code-reviewer)` with the
-  `./re-review-prompt.md` contents — never a second combined review and
-  never Codex mid-loop. Tier: `model = "haiku"` when the fix round touched
-  only non-behavioral code (Codex: effort `low`), otherwise the reviewer's
-  own Sonnet (Codex: `medium`). Fill the template's `[REFERENCE_FILES]`
+- **Scoped re-review** uses `gor-mobile-code-reviewer` with
+  `./re-review-prompt.md`. Fill the template's `[REFERENCE_FILES]`
   slot with the same `Conforms to:` files the combined review received
   when the fix touches a layer — or the explicit
   `Canonical examples: none for this diff` line when none match. The
@@ -170,16 +128,10 @@ load-bearing for the Codex second opinion:
   verification step yourself on the amended code — the template tells the
   re-reviewer it already passed, so dispatching without a green run is a
   dispatch defect.
-- **Rounds 4-5 implementer escalation**, one tier up per the review-tier
-  ladder: a `haiku` implementer redispatches on `sonnet`; a `sonnet`
-  implementer redispatches with `model` omitted (inherits the session
-  model). On Codex bump `model_reasoning_effort` one step
-  (`low → medium → high`).
-- **Resume vs fresh:** rounds 1-3 resume the original implementer —
-  Claude by messaging the finished subagent, Codex by a follow-up to the
-  child agent (subagents V2). Only when the runtime has no follow-up does
-  a round become a fresh dispatch carrying the task text, the open
-  findings, and the fix history (the skill body's fallback).
+- **Resume vs fresh:** resume the original implementer in rounds 1–3 if
+  supported. In rounds 4–5 use a fresh implementer. Include the brief,
+  unresolved findings, failed approaches and new evidence in each fresh
+  dispatch. Let the harness reassess complexity.
 - **Bookkeeping** lands in the checkpoint file
   `.gor-mobile/state/<plan-basename>/progress.md` inside the plan
   workspace (see Context compaction below): the per-round
@@ -191,24 +143,12 @@ load-bearing for the Codex second opinion:
   `scripts/review-package` from the snapshot the previous review saw —
   never by commit ranges.
 
-**Final full-implementation review (after ALL tasks) — the one Codex gate.**
-When every plan task is implemented and verified, run a single final review over
-the complete diff through `Skill(gor-mobile-requesting-code-review)`. That skill
-owns the two-pass mandate — the **deep** reviewer (session model) focused on
-cross-task properties (consistency between tasks, architecture drift,
-duplication, dead leftovers — NOT a re-check of findings the per-task reviews
-already approved) + Codex (when `$CODEX_COMPANION` resolves) — so Codex runs
-**exactly once per plan, here, on the finished implementation**, never per task.
-This final gate is mandatory: skipping it is the only way Codex would never run,
-which is a review failure.
-
-**Definition of done:** a per-task review is done when the combined gor-mobile
-review approves both sections — or, after a tripped breaker at round 5/5,
-when every open finding is parked with a recorded ruling (a BLOCKED finding
-stops the plan instead). The plan is done when the final review (deep
-reviewer + Codex) has returned and its findings are addressed; point that
-final review at the checkpoint's deferred-minor and parked lines so it can
-triage which must be fixed before merge.
+**Final full-implementation review.** Once every task is verified and
+approved or explicitly parked by the breaker, run
+`gor-mobile-requesting-code-review` once on the complete change.
+Include deferred findings and parked rulings. Check cross-task consistency,
+architecture drift, duplication and dead code. Resolve findings from all
+available passes before reporting completion. A BLOCKED finding stops the plan.
 
 **After the final review:** append the completion entry to the checkpoint
 (`all tasks complete, final review clean`) and leave every artifact in
@@ -216,12 +156,8 @@ place — no manual cleanup. The SessionStart retention sweep deletes plan
 artifacts (plan, spec, workspace) once nothing in the group has been
 touched for `artifact_ttl_days` (`.gor-mobile/marker.json`, default 30 days).
 
-**Tool disambiguation** (upstream bug obra/superpowers#1077): `requesting-code-review`
-and `writing-plans` are **Skills** (invoke via the `Skill` tool);
-`gor-mobile-code-reviewer` is an **Agent**
-(dispatch via the `Agent` tool with `subagent_type`). If you see
-`{"status":"Agent type not found"}` for a review step, the dispatch went to the
-wrong tool — retry via `Skill(gor-mobile-requesting-code-review)`.
+Use `gor-mobile-requesting-code-review` and `gor-mobile-writing-plans` as
+skills. The `gor-mobile-code-reviewer` role is a separate agent.
 
 ### Execution gates (delta — carried over from the 0.4.x executor)
 
@@ -276,7 +212,7 @@ decision on data a dispatch already returned.
 - **Every implementer and fix dispatch carries the tooling contract** — the
   `## Tooling contract` section of `implementer-prompt.md`. Fix rounds that
   resume the original implementer inherit it; a fresh fix dispatch (rounds
-  4-5, or Codex) repeats it verbatim.
+  4-5 or a runtime without resume) repeats it verbatim.
 
 **Final report additions:** after the final review, the completion entry in
 the checkpoint lists `Unverified:` (commands dropped by baseline or ruled

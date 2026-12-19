@@ -19,7 +19,7 @@ Load plan, review critically, execute all tasks, report when complete.
 1. Read plan file
 2. Review critically - identify any questions or concerns about the plan
 3. If concerns: Raise them with your human partner before starting
-4. If no concerns: Create TodoWrite and proceed
+4. If no concerns: Create a task list and proceed
 
 ### Step 2: Execute Tasks
 
@@ -33,8 +33,7 @@ For each task:
 
 After all tasks complete and verified:
 - Run the final full-implementation review through
-  superpowers:requesting-code-review (the overlay's Review routing names
-  the reviewer and the Codex pass).
+  superpowers:requesting-code-review (including cross-review when available).
 - Report completion. The working tree stays uncommitted: this skill never
   runs `git commit`, `git branch`, `git checkout` or `git worktree add`
   between tasks or at the end — the user decides what to commit and where.

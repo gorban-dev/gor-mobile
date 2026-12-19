@@ -2,8 +2,8 @@
 
 ## gor-mobile overlay (Android/Kotlin)
 
-The skill body above runs verbatim. The following ADD to it when the target
-is an Android/Kotlin codebase.
+Use review depth and cross-review for every target. Apply the architecture
+rules below to Android and Kotlin changes.
 
 ### Architecture rules
 Load `core` + `architecture` sections from `$HOME/.gor-mobile/rules/` via
@@ -13,8 +13,8 @@ Then resolve the layers touched by the diff against
 `$HOME/.gor-mobile/rules/examples/index.json` → `.layers` (the *current*
 pack's declared layers — never a remembered default list) and include those
 layers' example `.kt` files (1–3 per layer, prefer the closest analogue) in
-the `<review-prompt>` built for the gor-mobile reviewer (see Reviewer
-selection below). A shape deviation from a canonical layer example is at
+the `<review-prompt>` built for the gor-mobile reviewer (see Review
+depth below). A shape deviation from a canonical layer example is at
 least an **Important** finding. If only some touched layers have matching
 examples, include the ones that do and name the ones that don't. Layers the
 plan grounded via the absence ladder travel here too: include the repo
@@ -26,154 +26,46 @@ the diff, state that in the `<review-prompt>` in one line (e.g.
 references when the plan carries them — so the reviewer's examples
 tripwire stays silent instead of hunting for missing context.
 
-The Codex pass has no equivalent prompt channel — its CLI accepts custom
-text only as the `adversarial-review` focus phrase (plain `review` takes
-none). When the adversarial variant runs, fold the touched layers' example
-paths into the focus phrase (e.g. `shape conformance to
-examples/data/ExampleDataSource.kt`); on the plain `review` path Codex
-reviews the diff unaided and conventions-conformance coverage comes from
-the gor-mobile pass — union coverage, same as with diff scope.
+### Review depth
 
-### What a complete review is
+Use one isolated `gor-mobile-code-reviewer` in the active harness. Give
+the harness the task complexity and risk, and let it choose the model.
+For large changes (roughly 400 lines or more), security, auth, payments,
+crypto, IPC, explicit deep reviews and final plan reviews, prepend this:
 
-A complete gor-mobile review is **two independent passes when the `codex`
-plugin is present**: the gor-mobile reviewer (below) **and** an independent
-Codex pass (further below). Detect Codex presence as the *first* action of the
-review (step 1 under "Codex second opinion"); if `$CODEX_COMPANION` resolves,
-the Codex pass is mandatory. Do not report the review's findings until both
-passes have returned (or Codex has been confirmed absent). Announcing "I'll run
-Codex" and then not dispatching it is a review failure.
+    Extra scrutiny. Trace callers and data flow across module boundaries.
+    Check races, partial failures, session lifetime and compatibility.
+    For a whole plan, also look for inconsistent assumptions across tasks,
+    architecture drift, duplication and obsolete code.
 
-**Codex runs once, on a complete implementation — not per task.** This skill is
-the review of *finished* work: a standalone "review this" request, or the
-**final full-implementation review** after every task in a plan is done. That is
-the one place the Codex pass fires. Mid-plan **per-task / per-checkpoint**
-reviews in the `subagent-driven-development` and `executing-plans`
-flows do **not** invoke this skill — they dispatch one **combined** per-task
-review (`Agent(gor-mobile-code-reviewer)`, spec compliance + code quality in
-a single pass) and defer Codex to this final gate. This is deliberate: Codex re-reviewing half-built
-mid-plan state at every checkpoint is the token/time overrun this removes. The
-guarantee is the inverse of the old one — Codex must run **at the end**, exactly
-once, and the flows' mandatory final-review step routes here to ensure it does.
+### Independent cross-review
 
-**This overlay remains the single source of truth for the Codex pass** — its
-detection (`$CODEX_COMPANION`) and dispatch live here and nowhere else.
+Only the top-level controller starts a second pass. Run it once per
+complete review, including the final plan review. Never run it during a
+per-task review, fix round or another reviewer's assignment. If
+`GOR_MOBILE_CROSS_REVIEW` is set, review the supplied material directly
+and return a single report.
 
-### Reviewer selection
-
-One reviewer agent, two tiers chosen at dispatch. Default path — Sonnet:
-
-    Agent(subagent_type = "gor-mobile-code-reviewer", model = "sonnet", prompt = <review-prompt>)
-
-Deep review when any of:
-- Diff exceeds ~400 LOC changed.
-- The change touches security, auth, payments, crypto, IPC, or binder code.
-- The user explicitly asks for a "deep" / "thorough" review.
-- This is the **final full-implementation review** of a plan (see below).
-
-Omit `model` (the agent declares `model: inherit`, so it runs on the
-session's main model — whatever the user set as their default, never a
-pinned model) and open the `<review-prompt>` with this paragraph:
-
-    Extra scrutiny mode. You were dispatched because the change carries
-    higher-than-usual risk: large diff (>400 LOC), security / auth /
-    payments / crypto / IPC / binder surface area, or the user explicitly
-    asked for a deep pass. Spend proportional budget: re-read the relevant
-    call-sites, trace data flow across module boundaries, and probe for the
-    non-obvious failure modes (race conditions, partial-failure handling,
-    injection surfaces, privilege escalation, token / session lifecycle,
-    serialization boundaries, backwards-compatibility traps). Do not stop
-    at surface-level style and naming — assume the ordinary reviewer
-    already did that pass.
-
-        Agent(subagent_type = "gor-mobile-code-reviewer", prompt = <extra-scrutiny paragraph + review-prompt>)
-
-On Codex the tiers map to `reasoning_effort` on `spawn_agent` instead:
-default → the agent's `medium`, deep → `high`, same paragraph in the prompt.
-
-**Final full-implementation review of a plan** (routed here by
-`subagent-driven-development` / `executing-plans` after all tasks pass):
-dispatch the deep tier, and direct its `<review-prompt>` at
-cross-task properties — consistency between tasks, architecture drift,
-duplication, dead leftovers. Do not re-litigate findings the per-task
-combined reviews already approved: per-task-scope issues were their job;
-the whole-diff synthesis is this pass's.
-
-### Codex second opinion — MANDATORY when the `codex` plugin is installed
-
-This pass belongs to a **complete / final review** (see "What a complete review
-is" above) — once per plan, at the end, never per task.
-
-If `$CODEX_COMPANION` resolves (step 1 below), you **MUST** run this second,
-independent pass through the OpenAI Codex plugin (`codex@openai-codex`)
-**in addition to** the gor-mobile reviewer above, and **before** you report
-any review findings to the user. It is not an optional add-on and not a
-"nice to have": two model families catch different classes of defect, and
-the Codex pass never replaces the gor-mobile reviewer. The only way out of
-this pass is `$CODEX_COMPANION` being empty (plugin absent).
-
-1. **Detect the companion script first — before you dispatch the gor-mobile
-   reviewer, not "in parallel later."** Its `review` / `adversarial-review`
-   slash commands are `disable-model-invocation: true`, so you cannot
-   trigger them yourself — call the script directly (newest installed
-   version wins):
-
-        CODEX_COMPANION="$(ls -t "$HOME"/.claude/plugins/cache/openai-codex/codex/*/scripts/codex-companion.mjs 2>/dev/null | head -1)"
-
-   If `$CODEX_COMPANION` is empty the plugin is not installed — skip this
-   section. No second pass, not an error.
-
-2. **Choose the scope to match the gor-mobile git model.** gor-mobile does
-   not commit between tasks, so the work is usually uncommitted in the
-   working tree. Passing `--base` forces Codex into `HEAD..base`
-   (committed-only) mode — with no commits ahead that diff is **empty**, so:
-   - Dirty working tree (typical mid-cycle) → run with **no `--base`**; Codex
-     auto-selects the uncommitted working-tree diff.
-   - Clean tree with commits ahead of `<BASE_REF>` (typical pre-merge) →
-     pass `--base <BASE_REF>` for the branch diff.
-
-   The gor-mobile reviewer already covers the full `git diff <BASE_REF>`
-   range (committed + uncommitted), so even when Codex's narrower native
-   scope sees only part of it, the union of the two passes still has full
-   coverage.
-
-3. **Run the pass.** Pick the command by the *same* trigger that escalates
-   Sonnet → deep above. Normal change → standard review:
-
-        # dirty working tree (mid-cycle): no --base
-        node "$CODEX_COMPANION" review "--wait"
-        # clean tree, commits ahead (pre-merge):
-        node "$CODEX_COMPANION" review "--base <BASE_REF> --wait"
-
-   Deep / thorough, or the change touches security / auth / payments /
-   crypto / IPC / binder, or diff > ~400 LOC → adversarial
-   (challenge-the-design) review; append a short focus phrase naming the
-   risk surface (e.g. `concurrency and the token lifecycle`):
-
-        node "$CODEX_COMPANION" adversarial-review "--wait <focus>"
-        node "$CODEX_COMPANION" adversarial-review "--base <BASE_REF> --wait <focus>"
-
-   `--wait` runs the review in the foreground and returns Codex's report
-   inline so you can act on it. For a very large change prefer `--background`
-   and poll `/codex:status`.
-
-4. **If Codex is present but not ready.** The companion requires the `codex`
-   CLI; if it exits with an "is not installed" error, surface that once
-   (point the user at `/codex:setup`) and continue with the gor-mobile
-   reviewer's result alone. Never block the cycle on Codex.
-
-5. **Merge the two reports.** De-duplicate overlapping findings, keep the
-   union, and apply the existing severity policy (Critical → fix now,
-   Important → fix before proceeding, Minor → note). On a genuine
-   disagreement, prefer the finding backed by a concrete repro / line
-   reference and surface the conflict to the user rather than silently
-   dropping one.
-
-The three ways this gate fails: announcing "I'll check for Codex" and moving
-on without dispatching (detect, then dispatch, in the same breath); treating
-a present-but-unused plugin as good enough (if `$CODEX_COMPANION` resolved,
-the pass runs); reporting findings before the Codex pass has returned or
-been confirmed absent.
+1. Establish the same scope for both reviewers before changing any files.
+   Include committed changes since the base, staged and unstaged changes,
+   and relevant untracked files. Respect the user's scope and tool policy.
+   Exclude secrets, credentials, unrelated work and local harness files.
+2. Run the native review and the peer pass independently, in parallel when
+   supported. Follow the client-specific instructions below. Never pass the
+   first report, conversation history or credentials to the peer.
+3. For the CLI helper, use an existing complete review package or prepare
+   a private temporary patch with `git diff --no-ext-diff --no-textconv
+   <BASE_REF> -- <reviewed-paths>`. Append each selected new untracked file
+   with `git diff --no-index -- /dev/null <path>` (exit 1 means different).
+   Check that the patch covers the selected changes. Remove temporary
+   patches after use. Never stage files to prepare a review.
+4. Wait for both results before reporting. If a client is missing, denied,
+   unauthenticated, timed out or returns no usable report, say which pass
+   was unavailable and why. Keep the primary results. Never count an error
+   as approval or silently retry through another provider.
+5. Label the source of each finding, merge duplicates, resolve disagreements
+   with code or reproduction evidence and report remaining uncertainty.
+   Address critical and important findings before completion.
 
 ### Context compaction — review outcome is a safe boundary
 

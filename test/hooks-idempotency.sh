@@ -6,6 +6,7 @@
 # shipped binary (`gor-mobile repair` from inside a repo) against a pre-seeded
 # <repo>/.claude/settings.local.json — the whole code path, not a reimplementation.
 set -euo pipefail
+unset CODEX_HOME CLAUDE_CONFIG_DIR GOR_MOBILE_ROOT
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 TMP="$(mktemp -d)"

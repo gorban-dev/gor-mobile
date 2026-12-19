@@ -17,7 +17,7 @@ import { astIndexPath } from "../helpers/ast-index.js";
 import { debroidSkillSourceDir } from "../helpers/debroid.js";
 import { resolveDevKnowledgeKey } from "../helpers/dev-knowledge.js";
 import { applyEnabledPlugins, SUPERPOWERS_KEY } from "../helpers/enabled-plugins.js";
-import { installAgents, installSkills } from "../helpers/install-assets.js";
+import { copyHookTemplates, installAgents, installSkills } from "../helpers/install-assets.js";
 import {
   cleanLegacyProjectMcp,
   LEGACY_PROJECT_MCP_FILE,
@@ -58,7 +58,8 @@ import {
   WORKFLOW_SIZE_GUIDELINE
 } from "../helpers/settings-merge.js";
 import { describeLegacyCleanup, LEGACY_RUNNER_AGENT, removeLegacyWorkflows } from "../helpers/workflows-legacy.js";
-import { projectClaudeSpec } from "../targets.js";
+import { CODEX_EXCLUDES, installProjectCodex, removeLegacyCodexWorkflow } from "../helpers/codex-project.js";
+import { agentHomeExists, projectClaudeSpec } from "../targets.js";
 import { confirmStep } from "../ui/confirm-step.js";
 import { log } from "../ui/log.js";
 import { note } from "../ui/note.js";
@@ -78,7 +79,7 @@ export interface InitOptions {
 
 // Local-ignore entries so nothing gor-mobile writes shows up in git. The
 // marker lives under .gor-mobile/, so that one directory line covers it.
-const EXCLUDE_ENTRIES = [".claude/", `${PROJECT_STATE_DIR}/`];
+const EXCLUDE_ENTRIES = [".claude/", `${PROJECT_STATE_DIR}/`, ...(agentHomeExists("codex") ? CODEX_EXCLUDES : [])];
 
 function machineReady(): { ok: boolean; reason?: string } {
   if (!existsSync(join(GOR_MOBILE_TEMPLATES_DIR, "session-start-hook.sh"))) {
@@ -225,6 +226,7 @@ export async function cmdInit(opts: InitOptions = {}): Promise<void> {
     }
     console.log("");
     for (const line of [
+      ...(agentHomeExists("codex") ? ["Codex: install .agents/skills + .codex agents/hooks and disable Superpowers locally"] : []),
       `install skills → ${spec.skillsDir}`,
       `install agents → ${spec.agentsDir}`,
       `permission allowlist for skill subagents (git/ls, gradle, android CLI, adb, debroid, SDD scripts + codex companion) → ${spec.hooksFile}`,
@@ -254,6 +256,13 @@ export async function cmdInit(opts: InitOptions = {}): Promise<void> {
   }
 
   const gitMode = await ensureGit(root, opts);
+
+  if (agentHomeExists("codex")) {
+    // Older shared scripts only support global Codex hooks.
+    copyHookTemplates();
+    installProjectCodex(root);
+    removeLegacyCodexWorkflow();
+  }
 
   // Hooks → settings.local.json (never committed by Claude Code).
   installSessionStartHook(spec);
@@ -391,13 +400,13 @@ export async function cmdInit(opts: InitOptions = {}): Promise<void> {
 
 function noteAstIndex(root: string): void {
   if (!astIndexPath()) return;
-  if (existsSync(join(root, ".claude", "rules", "ast-index.md"))) return;
+  if (existsSync(join(root, ".claude", "rules", "ast-index.md")) || existsSync(join(root, ".gor-mobile", "ast-index.ready"))) return;
   note(
     [
       "ast-index CLI detected but this repo is not indexed yet. To enable the",
-      "structural-search guard, run once inside Claude Code:",
-      "  /ast-index:initialize-android",
-      "It writes .claude/rules/ast-index.md and builds the index."
+      "structural-search guard, initialize the index once from the project root.",
+      "  Codex: ast-index rebuild && touch .gor-mobile/ast-index.ready",
+      "  Claude Code: /ast-index:initialize-android"
     ].join("\n"),
     "ast-index (optional)"
   );
@@ -411,12 +420,12 @@ function outro(root: string, platform: ProjectPlatform): void {
   const steps =
     detectPlatform(root) === null
       ? [
-          "Open Claude Code in this folder: claude",
+          "Open Claude Code or Codex in this folder.",
           `Ask it to scaffold your ${platform} project — the brainstorming skill drives 'android' CLI.`
         ]
       : [
-          "Open Claude Code in this folder: claude",
-          "The SessionStart hook loads the gor-mobile skills automatically."
+          "Open Claude Code or Codex in this folder.",
+          "In Codex, trust the project and review /hooks before starting a new chat."
         ];
   for (const s of steps) console.log(`    ${pc.cyan(s)}`);
   console.log("");

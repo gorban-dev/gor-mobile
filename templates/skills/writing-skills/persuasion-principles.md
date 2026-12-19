@@ -31,7 +31,7 @@ Pressure added "just in case" is the default failure: it costs tokens in every s
 
 The earlier version of this file cited Meincke et al. (2025), "Call Me A Jerk: Persuading AI to Comply with Objectionable Requests". That study measured whether persuasion gets models to do things they would otherwise refuse. It says nothing about whether a skill's steps get followed, and it is not a basis for skill wording.
 
-Sources: Anthropic, "The new rules of context engineering for Claude 5 generation models" (claude.dev, 2026); Claude Platform docs, "Prompting best practices" and "Prompting Claude Opus 5".
+Sources: Anthropic, "The new rules of context engineering for Claude 5 generation models" (claude.dev, 2026); Claude Platform docs, "Prompting best practices".
 
 ## Quick check before shipping a skill
 

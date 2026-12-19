@@ -15,7 +15,7 @@ const CLASSIC_PREVIEW = [
 const CAT_PREVIEW = [
   "                          /\\_/\\",
   "                         ( o.o )",
-  "Sonnet 4.6 (200k) ▬▬▬▬▬▬▬▬▬▬▬──────────────  42%",
+  "Model name (200k) ▬▬▬▬▬▬▬▬▬▬▬──────────────  42%",
   "5h ▬────── 18% 14:30 ▽ off-peak  |  7d ▬▬▬▬─── 61% Jun 04  |  ⏱ session 1h12m",
   "(face shifts ^.^ → o.o → >.< → @.@ → x_x as context fills)"
 ].join("\n");

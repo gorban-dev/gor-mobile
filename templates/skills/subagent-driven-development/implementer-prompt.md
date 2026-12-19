@@ -3,7 +3,7 @@
 Use this template when dispatching an implementer subagent.
 
 ```
-Task tool (general-purpose):
+General-purpose subagent:
   description: "Implement Task N: [task name]"
   prompt: |
     You are implementing Task N: [task name]
@@ -81,12 +81,18 @@ Task tool (general-purpose):
       cite what you read in your report.
     - Symbol counts and call chains: `ast-index usages|symbol|implementations`,
       never grep — a bare-identifier grep is refused by this repo's guard hook.
-    - Device / emulator work: build with `./gradlew`, then deploy with the
-      android CLI (`android describe` to locate the APK → `android run --apks
-      <path>`; there is no --variant flag). Gestures are `android screen capture
-      --annotate` → `android screen resolve --screenshot <png> --string "tap #N"`
-      → `adb shell input <the printed coordinates>`: the CLI resolves targets,
-      adb performs them. After any deploy, confirm the right build is actually
+    - Device / emulator work: deploy with the android CLI — `android run
+      :app@<variant>` builds, installs and launches (Gradle output is in the
+      file printed as `Build log:`), or `./gradlew assemble<Variant>` →
+      `android describe` → `android run --apks <path>`. Gestures are `android
+      input tap|text|scroll|swipe "<selector>"` over the nodes `android layout`
+      prints: select a Compose button by `text=` alone (adding
+      `clickable=true` finds nothing — the click handler is on the text-less
+      parent) and read `status` in the JSON result. Coordinates via `android
+      screen resolve` → `adb shell input` only for a node with no text and no
+      content description. A layout change is checked first on a rendered
+      preview: `android preview render :app@<variant> --fqn <fqn> -o <dir>`.
+      After any deploy, confirm the right build is actually
       running — `adb shell dumpsys activity activities | grep -m1
       topResumedActivity` must show the variant's applicationId (a debug build
       is a different package from release, and both can be installed at once).
@@ -117,7 +123,7 @@ Task tool (general-purpose):
     needs code or context you were not given and cannot locate, or requires
     restructuring the plan did not anticipate. State what you are stuck on,
     what you tried, and what would unblock you; the controller supplies
-    context, re-dispatches on a more capable model, or splits the task.
+    context, reassesses complexity, or splits the task.
     Unsure work reported as DONE costs a review round and a fix round; the
     same doubt reported as DONE_WITH_CONCERNS costs one line.
 

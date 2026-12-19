@@ -9,19 +9,13 @@ is an Android/Kotlin codebase.
 
 For every task in the plan, in order:
 
-1. Mark the TodoWrite entry `in_progress`.
+1. Mark the task `in_progress`.
 2. **Classify the task:**
     - **Self-contained** — a pure code change on an enumerated set of files
       (create / modify known paths, wiring) with ≤ 6 files total, AND the
       prompt can carry everything the task depends on: the brief, the
-      interfaces earlier tasks settled, the reference files → delegate to
-      Sonnet:
-
-            Task(
-              subagent_type = "general-purpose",
-              model         = "sonnet",
-              prompt        = <task-prompt-with-allowed-paths-and-refs>
-            )
+      interfaces earlier tasks settled, the reference files. Delegate through the active
+      harness with allowed paths, references, complexity and verification.
 
       The file count alone does not qualify a task. A task that needs a
       decision the session made but never wrote down (a shape settled while
@@ -30,16 +24,10 @@ For every task in the plan, in order:
       delegate, or do it yourself.
     - **Dependent** — cross-module refactor, scope > 6 files, the plan marks
       the task "design decision" / "human review required", or the task
-      reshapes what the previous task just built → do it yourself
-      (session model).
-    - **Fork (user opt-in only, experimental)** — when the user asked for
-      fork for this plan or this task, run a dependent task in
-      `Agent(subagent_type = "fork", prompt = <task scope + report path>)`
-      instead of in the session: the child inherits the full session
-      context (decisions included) and its tool output stays out of the
-      session. The model cannot be overridden (a fork inherits the session
-      model); record the actual model in the checkpoint. Codex 0.153.4+:
-      `spawn_agent` with `fork_turns = "all"`. Never pick fork yourself,
+      reshapes what the previous task just built → do it yourself.
+    - **Fork (user opt-in only, experimental)** — only use the native
+      context-sharing fork if requested and supported. Give it the scope
+      and report path. Otherwise keep the work local. Never pick fork yourself,
       and never fork a reviewer — a reviewer must not inherit the author's
       history. The child returns status, a one-line summary and the
       decisions it made; write those into the checkpoint before the next
@@ -50,7 +38,7 @@ For every task in the plan, in order:
    (carries a `Conforms to:` line) and a later task builds on its shape,
    dispatch the combined review (Review routing below) now, before
    advancing — the next task must not build on an unreviewed shape.
-5. Mark TodoWrite `completed`, advance.
+5. Mark the task `completed`, advance.
 
 **Skip baked-in test steps unless the user asked for tests.** If a task
 prescribes writing a failing test (a plan written before the TDD removal, or
@@ -78,12 +66,12 @@ merely because the plan listed one, and never fabricate a new seam to test.
 - **Tooling contract** for every task you implement or delegate: the
   `## Tooling contract` section of the
   `gor-mobile-subagent-driven-development` skill's `implementer-prompt.md`
-  (docs-first for external APIs, `ast-index` over grep, gradle → `android
-  describe` → `android run --apks`, gestures via `android screen resolve` +
-  `adb shell input`, foreground-package check after a deploy, `debroid` for
+  (docs-first for external APIs, `ast-index` over grep, deploy via `android
+  run`, gestures via `android input` selectors, Compose previews via `android
+  preview render`, foreground-package check after a deploy, `debroid` for
   runtime evidence before rewriting on a hypothesis, `BUILD SUCCESSFUL` in
   the log, no composite build commands, isolation run via `sdd-isolate`).
-  Paste it into each Sonnet delegation prompt with the script path and
+  Paste it into each delegation prompt with the script path and
   BASE_SHA filled in.
 - **Final report** lists `Unverified:`, `Skipped:` (what you deliberately
   left out, `<what> — add when <trigger>`) and `Needs manual verification:
@@ -93,7 +81,7 @@ merely because the plan listed one, and never fabricate a new seam to test.
 - Build config (`gradle`, CI, release machinery).
 - Tasks the plan flags "design decision" or "human review required".
 - Anything where the allowed-paths list would balloon past ~6 files —
-  the orchestrator handles those itself (session model).
+  the orchestrator handles those itself.
 - A task whose prompt would need a session decision that is in neither the
   brief nor the checkpoint — record the decision first, or do the task
   yourself.
@@ -104,8 +92,7 @@ and layer examples from `examples/index.json → .layers`. Never hardcode
 filenames — the user may have swapped the pack via
 `gor-mobile rules use <url>`.
 
-For every layer-touching task, the
-`<task-prompt-with-allowed-paths-and-refs>` above MUST carry the reference
+For every layer-touching task, the task prompt MUST carry the reference
 files named by the task's artifact lines (one per touched layer): a
 `Conforms to:` pack path (verbatim from `index.json`) resolves relative to
 the pack root
@@ -113,7 +100,7 @@ the pack root
 names repo files directly. A layer whose line reads `Shape per user: <...>`
 contributes no reference file — quote that line in the prompt instead.
 Dispatching a layer-touching prompt without its reference files is a
-**dispatch defect**. Executing a layer-touching task yourself (session-model path)
+**dispatch defect**. Executing a layer-touching task yourself
 obeys the same
 contract: read the referenced files before writing code. A layer-touching
 task with no artifact line is a plan defect — stop and fix the plan (run
@@ -123,34 +110,18 @@ A skipped reference file still surfaces downstream — the reviewer checks
 diff shape against the canonical examples on its own — but as a fix round
 instead of a correct first pass; attach and read the files up front.
 
-### Review routing — one combined review per checkpoint, Codex once at the end
+### Review routing
 
-Per-checkpoint review is **one** dispatch of `Agent(gor-mobile-code-reviewer)`
-with both checklists in a single prompt, as two report sections: spec
-compliance (code vs the plan text **verbatim**, including modifier chains and
-argument lists) and code quality (correctness, conventions, diff shape vs the
-task's `Conforms to:` reference files — attach them once, they serve both
-sections). **No Codex per checkpoint** — Codex reviewing mid-plan, half-built
-state at every checkpoint is low signal and the main source of token/time
-overrun. Tier by task category: **non-behavioral** tasks (wiring / DI /
-resources / UI-flag — no input→output or state-transition logic) downgrade to
-`model = "haiku"` (Codex: effort `low`) with a reduced checklist (allowed-paths
-respected, compiles, diff shape); escalation triggers (large diff,
-security/auth/payments/crypto/IPC, an explicit deep-review ask) go to the
-deep tier: `Agent(gor-mobile-code-reviewer)` with `model` omitted (session
-model) and the extra-scrutiny paragraph from the `requesting-code-review`
-overlay at the top of the prompt.
+At each required checkpoint use one isolated `gor-mobile-code-reviewer`.
+Ask for separate sections on spec compliance (including exact modifier
+chains and arguments) and code quality. Attach the task's `Conforms to:`
+references. For wiring or resource-only edits focus on allowed paths,
+compilation and shape. For high-risk changes include the extra-scrutiny
+paragraph from `gor-mobile-requesting-code-review`.
 
-**One Codex gate, at the end.** After the last plan task is implemented and
-verified — during Complete Development, before you report completion —
-run a single final review over the whole change through
-`Skill(gor-mobile-requesting-code-review)`. That skill owns the two-pass mandate
-— the **deep** reviewer (session model) focused on cross-task properties
-(consistency between tasks, architecture drift, duplication, dead leftovers —
-not a re-check of what per-checkpoint reviews approved) plus Codex when
-`$CODEX_COMPANION` resolves — so Codex runs **exactly once per plan, here, on
-the finished implementation**. This final gate is mandatory: skipping it is the
-only way Codex never runs.
+After the last verified task, run `gor-mobile-requesting-code-review` once
+on the complete change. Check consistency across tasks, architecture drift,
+duplication and dead code. Cross-review belongs only to this final step.
 
 ### Android CLI — phase command mapping
 

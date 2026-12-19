@@ -26,7 +26,7 @@ function isManagedEntry(entry: HookEntry, hookType: HookType): boolean {
   if ((entry._managed_by ?? "") === MANAGED_TAG) return true;
   const marker = HOOK_MARKER[hookType];
   return (entry.hooks ?? []).some(
-    (h) => h.type === "command" && h.command.includes(marker)
+    (h) => h.type === "command" && typeof h.command === "string" && h.command.includes(marker)
   );
 }
 
@@ -43,23 +43,13 @@ function ensureSettingsFile(hooksFile: string): ManagedSettings {
 // in, so callers can report `collapsed N → 1` when self-healing duplicates.
 // For Claude the file is settings.json (other keys preserved); for Codex it is
 // a dedicated hooks.json — same `{ "hooks": { ... } }` shape either way.
-function upsertHook(
-  hooksFile: string,
-  hookType: HookType,
-  matcher: string,
-  command: string,
-  shell?: "bash"
-): { collapsed: number } {
+function upsertHook(target: TargetSpec, hookType: HookType): { collapsed: number } {
+  const { hooksFile } = target;
   const settings = ensureSettingsFile(hooksFile);
   settings.hooks = settings.hooks ?? {};
   const existing = settings.hooks[hookType] ?? [];
   const previous = existing.filter((entry) => !isManagedEntry(entry, hookType));
-  const next: HookEntry = {
-    _managed_by: MANAGED_TAG,
-    matcher,
-    hooks: [shell ? { type: "command", command, shell } : { type: "command", command }]
-  };
-  settings.hooks[hookType] = [...previous, next];
+  settings.hooks[hookType] = [...previous, expectedHook(target, hookType)];
   writeJson(hooksFile, settings);
   return { collapsed: existing.length - previous.length };
 }
@@ -79,33 +69,37 @@ function removeHook(hooksFile: string, hookType: HookType): void {
   writeJson(hooksFile, settings);
 }
 
-// session-start-hook.sh branches on GORM_SKILLS_DIR: unset → Claude per-project
-// mode (the hook finds the repo root by walking up to the marker and reads
-// <root>/.claude/skills); set → Codex user-level, always inject from that folder.
-// So the bare command is exactly the project-mode signal.
-function sessionStartCommand(target: TargetSpec): string {
-  const base = `bash "${GOR_MOBILE_HOME}/templates/session-start-hook.sh"`;
-  return target.id === "claude"
-    ? base
-    : `GORM_SKILLS_DIR="${target.skillsDir}" ${base}`;
+// The same definition drives installation and doctor. Never execute commands
+// taken from project settings as a diagnostic probe.
+function expectedHook(target: TargetSpec, event: HookType): HookEntry {
+  const codex = target.id === "codex";
+  const matchers: Record<HookType, string> = {
+    SessionStart: codex ? "startup|clear|compact|resume|fork" : "startup|clear|compact|resume",
+    UserPromptSubmit: "",
+    PreToolUse: codex ? "Bash" : "Grep|Bash"
+  };
+  const prefix = codex && event !== "PreToolUse" ? "GORM_CODEX=1 " : "";
+  const command = `${prefix}bash "${GOR_MOBILE_HOME}/${HOOK_MARKER[event]}"`;
+  // Pin Git Bash for Claude on Windows. Codex uses a different hook schema.
+  return {
+    _managed_by: MANAGED_TAG,
+    matcher: matchers[event],
+    hooks: [codex ? { type: "command", command } : { type: "command", command, shell: "bash" }]
+  };
 }
 
-// On Windows Claude Code otherwise hands the command line to PowerShell or
-// cmd.exe, and both mangle it (quoted path parsed as an expression / quote
-// stripping splits on metacharacters). `shell: "bash"` pins Git Bash; Codex
-// hooks.json has its own schema, so the key is Claude-only.
-function hookShell(target: TargetSpec): "bash" | undefined {
-  return target.id === "claude" ? "bash" : undefined;
+export function hookMatchesTemplate(event: HookType, target: TargetSpec): boolean {
+  const settings = readJsonSafe<ManagedSettings>(target.hooksFile, {});
+  const entry = settings.hooks?.[event]?.find(item => isManagedEntry(item, event));
+  const expected = expectedHook(target, event);
+  const actual = entry?.hooks?.[0];
+  const wanted = expected.hooks[0]!;
+  return entry?.matcher === expected.matcher && entry.hooks?.length === 1 &&
+    actual?.type === wanted.type && actual.command === wanted.command && actual.shell === wanted.shell;
 }
 
 export function installSessionStartHook(target: TargetSpec): { collapsed: number } {
-  return upsertHook(
-    target.hooksFile,
-    "SessionStart",
-    "startup|clear|compact|resume",
-    sessionStartCommand(target),
-    hookShell(target)
-  );
+  return upsertHook(target, "SessionStart");
 }
 
 export function removeSessionStartHook(target: TargetSpec): void {
@@ -113,8 +107,7 @@ export function removeSessionStartHook(target: TargetSpec): void {
 }
 
 export function installUserPromptSubmitHook(target: TargetSpec): { collapsed: number } {
-  const cmd = `bash "${GOR_MOBILE_HOME}/templates/user-prompt-submit-hook.sh"`;
-  return upsertHook(target.hooksFile, "UserPromptSubmit", "", cmd, hookShell(target));
+  return upsertHook(target, "UserPromptSubmit");
 }
 
 export function removeUserPromptSubmitHook(target: TargetSpec): void {
@@ -127,9 +120,7 @@ export function removeUserPromptSubmitHook(target: TargetSpec): void {
 // commands, so its matcher is Bash-only and the prose contour stays as the
 // backstop for the partial coverage.
 export function installAstIndexGuardHook(target: TargetSpec): { collapsed: number } {
-  const cmd = `bash "${GOR_MOBILE_HOME}/templates/ast-index-guard-hook.sh"`;
-  const matcher = target.id === "claude" ? "Grep|Bash" : "Bash";
-  return upsertHook(target.hooksFile, "PreToolUse", matcher, cmd, hookShell(target));
+  return upsertHook(target, "PreToolUse");
 }
 
 export function removeAstIndexGuardHook(target: TargetSpec): void {
@@ -178,9 +169,9 @@ export const AGENT_PERMISSION_ENTRIES = [
   "Bash(./gradlew:*)",
   // on-device verification via the android CLI must run unprompted
   "Bash(android:*)",
-  // The android CLI deploys and resolves tap targets but executes no gesture
-  // and reads no device state, so the documented pipeline ends in `adb` (see
-  // the using-android-cli skill). Subcommands are listed one by one: a blanket
+  // The android CLI reads no device state, and `android input` cannot reach a
+  // node without text or content description, so those two paths end in `adb`
+  // (see the using-android-cli skill). Subcommands are listed one by one: a blanket
   // `adb shell` entry is a shell on the device, which is not what a
   // verification step needs.
   "Bash(adb devices:*)",
@@ -199,11 +190,24 @@ export const AGENT_PERMISSION_ENTRIES = [
   "Bash(xcrun simctl:*)"
 ];
 
+const CROSS_REVIEW_ENV = "GOR_MOBILE_CROSS_REVIEW=1";
+
+// The final review's CLI route, spelled as the Claude review overlay runs it
+// from the project root. The helper only pipes a prepared patch to a read-only
+// `codex exec`.
+export const CROSS_REVIEW_HELPER_ENTRY =
+  "Bash(node .claude/skills/gor-mobile-requesting-code-review/scripts/cross-review.mjs:*)";
+
 /**
  * Resolve the newest installed Codex companion script and return an exact-path
- * Bash allow entry for it (`Bash(node <abs-path>:*)`), or null when the plugin
- * is not installed. No shell involved (plain fs readdir + mtime sort), unlike
- * the `ls -t` listing a review dispatch would run at review time.
+ * Bash allow entry for it, or null when the plugin is not installed. No shell
+ * involved (plain fs readdir + mtime sort), unlike the `ls -t` listing a review
+ * dispatch would run at review time.
+ *
+ * The entry carries the `GOR_MOBILE_CROSS_REVIEW=1` prefix the review overlay
+ * prescribes: Claude Code matches an allow rule against the whole command
+ * line, so `Bash(node <path>:*)` does not cover the prefixed call (measured on
+ * Claude Code 2.1.353).
  */
 export function codexCompanionAllowEntry(): string | null {
   const codexDir = join(HOME, ".claude", "plugins", "cache", "openai-codex", "codex");
@@ -226,7 +230,7 @@ export function codexCompanionAllowEntry(): string | null {
     }
     if (!newest || mtimeMs > newest.mtimeMs) newest = { scriptPath, mtimeMs };
   }
-  return newest ? `Bash(node ${newest.scriptPath}:*)` : null;
+  return newest ? `Bash(${CROSS_REVIEW_ENV} node ${newest.scriptPath}:*)` : null;
 }
 
 /**
@@ -238,7 +242,7 @@ export function codexCompanionAllowEntry(): string | null {
  */
 export function staleCodexCompanionEntries(managed: string[]): string[] {
   const current = codexCompanionAllowEntry();
-  const pattern = /^Bash\(node .*codex-companion\.mjs:\*\)$/;
+  const pattern = /^Bash\((?:GOR_MOBILE_CROSS_REVIEW=1 )?node .*codex-companion\.mjs:\*\)$/;
   return managed.filter((e) => pattern.test(e) && e !== current);
 }
 
@@ -249,7 +253,7 @@ export function sddScriptsAllowEntry(): string {
 
 /** Entries whose exact text depends on this machine — resolved at install time. */
 export function dynamicAgentAllowEntries(): string[] {
-  const entries = [sddScriptsAllowEntry()];
+  const entries = [sddScriptsAllowEntry(), CROSS_REVIEW_HELPER_ENTRY];
   const codex = codexCompanionAllowEntry();
   if (codex) entries.push(codex);
   return entries;

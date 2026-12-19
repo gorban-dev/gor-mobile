@@ -18,7 +18,7 @@ reproduces the failures the gates exist for.
 
 **Invoke relevant or requested skills BEFORE any response or action** — including clarifying questions, exploring the codebase, or checking files. If it turns out wrong for the situation, you don't have to use it.
 
-**Before entering plan mode:** if you haven't already brainstormed, invoke the brainstorming skill first.
+For an open design question, start with superpowers:brainstorming. For an agreed design or a concrete multi-step request, use superpowers:writing-plans.
 
 Then announce "Using [skill] to [purpose]" and follow the skill exactly. If it has a checklist, create a todo per item.
 
@@ -38,9 +38,19 @@ When multiple skills apply, process skills come first — they set the approach,
 | "I know this Jetpack API" | Cutoff → APIs drift. The docs-first gate runs before any signature is written. |
 | "Another plugin's skill matched" | A foreign match does not replace the gor-mobile process skill; run both. |
 
-## Platform Adaptation
+## Delegation and model selection
 
-gor-mobile installs into Claude Code and OpenAI Codex CLI. Skill bodies use Claude Code tool names (`Skill`, `Task`, `TodoWrite`); on Codex, invoke skills through the native skill mechanism and track checklists in your plan tool.
+Let the active harness choose among its available models and reasoning
+settings based on task complexity, user preferences and local policy.
+Describe the work and risk in the brief. An isolated edit with a clear
+specification needs little judgment. Integration, ambiguity, sensitive
+data and repeated failures call for deeper reasoning. Reassess after a
+blocker. If selection is unavailable, keep the harness default.
+
+Respect the session's delegation permissions. If delegation is unavailable,
+work locally and label any self-review explicitly. Never claim an independent
+review without a returned report. Only the top-level controller starts a
+cross-review. Reviewers and implementers must not launch other reviewers.
 
 ## User Instructions
 

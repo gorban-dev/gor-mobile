@@ -26,7 +26,7 @@ You MUST create a task for each of these items and complete them in order:
 3. **Ask clarifying questions** — one at a time, understand purpose/constraints/success criteria
 4. **Propose 2-3 approaches** — with trade-offs and your recommendation
 5. **Present design** — in sections scaled to their complexity, get user approval after each section
-6. **Write design doc** — save to `docs/superpowers/specs/YYYY-MM-DD-<topic>-design.md` (uncommitted — the user owns commits)
+6. **Write design doc** — when writable, save to `docs/superpowers/specs/YYYY-MM-DD-<topic>-design.md` (uncommitted — the user owns commits)
 7. **Spec self-review** — quick inline check for placeholders, contradictions, ambiguity, scope (see below)
 8. **User reviews written spec** — Codex only; on Claude go straight to step 9 (see User Review Gate below)
 9. **Transition to implementation** — invoke writing-plans skill to create implementation plan
@@ -108,7 +108,7 @@ digraph brainstorming {
 
 **Documentation:**
 
-- Write the validated design (spec) to `docs/superpowers/specs/YYYY-MM-DD-<topic>-design.md`
+- When writable, save the validated design (spec) to `docs/superpowers/specs/YYYY-MM-DD-<topic>-design.md`
   - (User preferences for spec location override this default)
 - Use elements-of-style:writing-clearly-and-concisely skill if available
 - Leave the spec uncommitted. Never run `git commit`, `git branch`,
@@ -127,11 +127,14 @@ After writing the spec document, look at it with fresh eyes:
 Fix any issues inline. No need to re-review — just fix and move on.
 
 **User Review Gate (Codex only):**
-On Codex, after the spec review loop passes, ask the user to review the written spec before proceeding:
+In Codex Plan mode, keep the design in chat. Clarify open decisions,
+self-review the design and include it in the proposed plan. Defer file
+writes until implementation is approved and editing is allowed. Outside
+Plan mode, ask the user to review the written spec before proceeding:
 
 > "Spec written to `<path>`. Please review it and let me know if you want to make any changes before we start writing out the implementation plan."
 
-Wait for the user's response. If they request changes, make them and re-run the spec review loop. Only proceed once the user approves.
+In Codex's regular mode, wait for the user's response to the written spec. If they request changes, make them and re-run the spec review loop. Only proceed once the user approves.
 
 On Claude there is no spec-approval pause: the design sections were approved in dialogue (step 5), and the single human stop of the chain is the plan-approval dialog at the writing-plans handoff. The execution sub-skill's gates (spec-compliance review per task, bounded fix loop, final review with Codex) are the net behind it. Write the spec, run the self-review, and invoke writing-plans immediately.
 
@@ -166,4 +169,4 @@ A browser-based companion for showing mockups, diagrams, and visual options duri
 A question about a UI topic is not automatically a visual question. "What does personality mean in this context?" is a conceptual question — use the terminal. "Which wizard layout works better?" is a visual question — use the browser.
 
 If they agree to the companion, read the detailed guide before proceeding:
-`skills/brainstorming/visual-companion.md`
+`./visual-companion.md`

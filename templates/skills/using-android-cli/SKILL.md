@@ -71,30 +71,95 @@ reference this section rather than restating the ladder.
   for Android, the `google-developer-knowledge` MCP server for Firebase /
   Cloud / Maps / Play — the entry point to the ground-truth ladder above; it
   grounds every framework / library API the spec and plan commit to before any
-  design is described.
+  design is described. For "which version is current" (a Maven artifact, an
+  Android version, an SDK tool) use `android studio version-lookup
+  <group:artifact>` when Studio is running (`android studio check`) — it
+  prints the stable and preview versions; a version from memory is a guess.
+- **New project (greenfield):** `android create --list` prints the templates,
+  `android create <template> --name … --application-id … --output <dir>`
+  scaffolds one. Run it after the design is approved, not before.
 - **Plan:** `android describe` for module/APK introspection; `android info` for env.
   - **Symbol search:** use **ast-index** by default (standalone, fast). Only if
     Android Studio is open (`android studio check` reports a live instance) and
     you need semantic resolution (overloads, resources, type-aware) reach for
     `android studio find-declaration` / `find-usages`.
-- **Execute / build:** **gradle builds** (`./gradlew assemble*`). android CLI does
-  NOT build — it deploys: `android run` replaces `adb install`.
-  Pipeline: gradle build → `android describe` (find APK) → `android run`.
+- **Execute / build:** two paths, both end in `android run` (it replaces
+  `adb install`):
+  - **One step** — `android run :app@<variant>` builds the variant with the
+    repo's build system, installs and launches. The Gradle output goes to the
+    file the command prints as `Build log: <path>`, not to the terminal: the
+    `BUILD SUCCESSFUL` marker the verification overlay asks for is in that
+    file.
+  - **Two steps** — `./gradlew assemble<Variant>` → `android describe` (find
+    the APK) → `android run --apks <path>`. Use it when the build itself is
+    under test or needs Gradle flags.
+
+  `android build <ref>` builds without deploying; `android install` deploys
+  without launching. In a build reference the Gradle target is
+  `[<project>]@<variant>`. Without `@<variant>` it means `debug`, which a
+  module with product flavors does not have — the error lists the real
+  variants, pick one. Full reference grammar: `android build --help`.
   SDK platforms via `android sdk list` / `android sdk install`.
+- **Device for the run:** `adb devices` shows what is connected. Nothing
+  there → `android emulator list` prints the AVDs, `android emulator start
+  <avd>` boots one and returns when it is ready (`--headless` skips the
+  window), `android emulator stop <avd>` shuts it down. Several devices →
+  pass `--device <serial>` to `run`, `install`, `layout`, `screen` and
+  `input`.
+  - `android device remote` reserves a physical device in Google's cloud
+    (`models`, `create`, `connect`, `list`, `remove`). It needs `android auth
+    login` and a Google Cloud project, and a reservation is the user's
+    resource: offer it, do not create one yourself.
+  - `android device hub` opens a mirroring window for a person to watch or
+    drive the device. It is not a verification step — the evidence is
+    `layout` and `screen capture`.
+- **Compose previews (no device, no IDE):** `android preview list <ref>` prints
+  the fully qualified names, `android preview render <ref> --fqn <fqn>
+  -o <dir>` builds the target and writes one PNG per `@Preview` annotation of
+  that function (a multi-preview gives all its variants). Render the preview
+  after a layout edit and before the device pass; look at the PNG.
+  - `--component-tree` adds a JSON with bounds, semantics and source
+    locations per node.
+  - `--format=json` prints a full stack trace per issue: send it to a file
+    and read `imagePath` / `issues` from there. A result can carry an `issues`
+    entry with severity `ERROR` and still have a correct image (seen with a
+    focused text field), so judge by the PNG.
+  - `--daemon` keeps the renderer warm between renders; `android preview
+    release` frees it.
+  - `android studio render-compose-preview` is deprecated — it needed a running
+    Studio and rendered only the first variant of a multi-preview.
 - **Verify (UI, mandatory before "done"):** `android run` to deploy, then
-  `android screen capture` (visually examine the PNG), `android layout` for the
-  UI tree, `android screen resolve` to map labels to tap coords.
-  - **Gestures — the CLI resolves, `adb` performs.** `android screen` has
-    exactly two subcommands, `capture` and `resolve`; neither taps. The
-    documented pipeline (stock skill, `references/interact.md`) ends in adb:
+  `android layout` for the UI tree and `android screen capture` for the pixels
+  (visually examine the PNG).
+  - **Gestures — `android input`.** `tap`, `text`, `scroll` and `swipe` take a
+    selector over the nodes `android layout` prints (`text=…`, `desc=…`,
+    `id=…`, `class=…`); `key` takes a key name (`back`, `enter`). Each waits
+    for the target to appear and settle, then prints a JSON result — read its
+    `status` (`success`, `no_matches`, …). `scroll --until <selector>` scrolls
+    a container until the target shows up. Flags: `android input <cmd> --help`.
 
-        android screen capture --annotate --output screen.png
-        adb shell input $(android screen resolve --screenshot screen.png --string "tap #34")
+        android layout --flat
+        android input tap "text=/^Save$/"
+        android input text "hello" "class=EditText" --submit
 
-    `resolve` substitutes `#N` with the centre coordinates of the annotated
-    box and prints the string; `adb shell input` executes it. This is the
-    supported path, not a fallback — see the adb exception below. (The stock
-    skill's example writes `--screen`; the real option is `--screenshot`.)
+    Three behaviours measured on a Compose app:
+    1. A Compose button is two nodes: the label is a `TextView` with the
+       text, the click handler sits on its text-less parent. So
+       `text=Save,clickable=true` returns `no_matches`; select by text alone —
+       the tap lands on the centre of the label, inside the button.
+    2. String values match as case-insensitive substrings (`text=Save` also
+       matches "Save draft"). Wrap the value in slashes for a regular
+       expression: `text=/^Save$/`.
+    3. A node with neither text nor content description (an icon without
+       `contentDescription`, a canvas, a WebView) has no selector. Only then
+       fall back to coordinates:
+
+           android screen capture --annotate --output screen.png
+           adb shell input $(android screen resolve --screenshot screen.png --string "tap #34")
+
+    The stock skill's "Input" section still teaches `adb shell input` with
+    coordinates from `layout`; `android input` supersedes it — a selector
+    survives a layout shift, a coordinate does not.
   - **After deploy, prove the right build is running.** Two checks, both
     cheap, both catch a deploy that silently did not happen:
     1. Artifact freshness — the `.apk` that `android describe` points at is
@@ -112,9 +177,34 @@ reference this section rather than restating the ladder.
   `launch` / `attach`, `break` / `catch-exception`, `pause-state`, `inspect`,
   `set-var` + `resume`. Every command returns strict JSON. Full protocol:
   `[[gor-mobile-systematic-debugging]]` and the `[[debroid-cli]]` skill.
-- **Debug:** `android layout` after each action; `android studio analyze-file`
-  and `android studio render-compose-preview` for IDE-level inspection (need a
-  running Studio instance).
+- **Debug:** `android layout` after each action; `android studio
+  analyze-file` for IDE-level inspection (needs a running Studio instance).
+- **Performance, memory, artifact (when the task is about them):**
+  - jank, slow start, excess recomposition → `android profiler systemtrace`
+    (Perfetto trace; Compose composition tracing is an `--enable` option).
+    It is a session: `prepare` → `start` → `stop` pulls the trace. A session
+    left open keeps the device in profiling state — `android profiler session
+    list` shows it, `android profiler session terminate` restores the device;
+  - a leak or OOM → `android profiler heapdump capture`, or `android profiler
+    leakcanary` when the app ships the Studio LeakCanary library;
+  - APK / AAB size, R8 result, declared permissions before a release →
+    `android analyze <file>`;
+  - crashes, ANRs and non-fatals from the field → `android signals crashes`
+    (`list`, `describe`, `facets`); heap dumps collected on low-memory events
+    → `android signals heaps` (`list`, `describe`, `download` as Perfetto
+    traces). Both take `--firebase-app <id>`; `android signals context` lists
+    the projects and apps to take the id from. All three are Crashlytics
+    queries behind a Google sign-in: check `android auth status` first, and
+    when it reports no account ask the user to run `android auth login` (an
+    interactive browser sign-in) — do not start it yourself.
+
+  Subcommands and flags: `android <command> --help`.
+
+The CLI grows on Google's release cycle, and this map names the commands the
+workflow routes to, not every one that exists. When a task fits none of the
+lines above, run `android help` before reaching for `adb`, `./gradlew` or a
+hand-written script: the full command list is one call away, and the stock
+`[[android-cli]]` skill embeds the same help output.
 
 ## Skill catalog — the installed set is not the catalog (MANDATORY)
 
@@ -134,8 +224,9 @@ and the two behaviours their help text does not state:
 - `android skills find` prints `No skills found matching '<kw>'` on a miss and
   still **exits 0** — read the output, never the exit code.
 - `--project <path>` installs into `<path>/skills/`, not `<path>/.claude/skills/`.
-  For a Claude project pass the `.claude` directory itself; `--project <repo-root>`
-  creates a `<repo-root>/skills/` that no harness reads.
+  For Claude Code pass `--project <repo-root>/.claude`. For Codex use
+  `--project <repo-root>/.agents` so discovery sees `.agents/skills/`.
+  Defer installation in read-only Plan mode.
 
 `gor-mobile android-skills` is the USER's interactive picker (multiselect,
 also removes). Outside a TTY it prints the list and installs nothing — never
@@ -151,10 +242,11 @@ is.
 1. Do not silently fall back to `adb`/`./gradlew` for what the android CLI
    itself does — deploy, launch, screenshot, layout dump, target resolution.
    Two standing exceptions, because the CLI has no command for them:
-   **gestures** (`adb shell input`, fed by `android screen resolve`) and
-   **device-state reads** (`adb shell dumpsys`, `adb logcat`). Using adb there
-   is the contract, not a breach of it. gradle for *building* is likewise fine
-   — see Execute.
+   **device-state reads** (`adb shell dumpsys`, `adb logcat`) and the
+   **coordinate fallback** for a node no `android input` selector can reach
+   (`android screen resolve` → `adb shell input`). Using adb there is the
+   contract, not a breach of it. gradle for *building* is likewise fine — see
+   Execute.
 2. Tell the user: «`android` CLI отсутствует или команда недоступна — выполни
    `gor-mobile repair` / `gor-mobile init`».
 3. If a contract command is genuinely absent on a current version, this is a

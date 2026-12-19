@@ -1,5 +1,88 @@
 # Changelog
 
+## 0.6.0 — 2026-12-19
+
+Codex now installs Gor Mobile per project. Run `gor-mobile setup` once for
+global Superpowers, then `gor-mobile init` in each selected mobile repository.
+The project disables Superpowers locally. Removing the project install
+restores the global default. Existing global Gor Mobile hooks, the managed
+AGENTS.md section, reviewer and skills are removed on setup, init or repair.
+
+Run `gor-mobile repair` in each initialized repository to refresh both clients.
+
+- Each client selects its own models and reasoning settings. The controller
+  describes task complexity and risk. Final and standalone reviews request
+  one independent pass from the other available client.
+- In Claude Code the controller is the selector: the Claude overlay of
+  `using-superpowers` tells it to set the Agent tool's per-dispatch model from
+  the complexity in the brief (smallest tier for an isolated edit, middle for
+  integration and routine reviews, the session model for design, high-risk
+  and final reviews). No model is named, and a dispatch without the parameter
+  still runs on the session model.
+- The Codex pass of the final review runs unprompted again. Claude Code
+  matches an allow rule against the whole command line, so the
+  `GOR_MOBILE_CROSS_REVIEW=1 node <companion>` call no longer matched the
+  0.5.x `Bash(node <companion>:*)` entry (measured on Claude Code 2.1.353).
+  `init` / `repair` write the prefixed entry plus one for the
+  `cross-review.mjs` helper and remove the old one.
+- Claude Code retains its plan approval and clear-context checkpoint flow.
+  In Codex CLI, enter `/plan` in an idle chat. File writes and baseline builds
+  wait for implementation approval in Plan mode.
+- Setup requires `jq`. In Codex inspect new or changed commands with `/hooks`,
+  start a fresh chat and check `/skills`. The project search guard supports
+  a Codex index initialized without the Claude plugin.
+
+The `using-android-cli` skill, three overlays
+(`executing-plans`, `systematic-debugging`, `verification-before-completion`)
+and the implementer prompt changed. `gor-mobile setup` upgrades an android CLI
+older than 1.1.
+
+Follows android CLI 1.1.17205650. Every command below was run against a
+Compose app with product flavors before it went into the skill.
+
+- **Gestures go through `android input`.** `tap`, `text`, `scroll`, `swipe`
+  take a selector over the nodes `android layout` prints, `key` takes a key
+  name; each waits for the target and returns JSON with a `status`. The skill
+  used to say the CLI performs no gesture and routed every tap through
+  `android screen resolve` → `adb shell input`. That path stays only for a
+  node with no text and no content description. The skill records two things
+  the help text does not: a Compose button is a text node inside a text-less
+  clickable parent, so `text=Save,clickable=true` returns `no_matches`; and
+  string values match as substrings unless written as `/regex/`.
+- **Compose previews render without Studio.** `android preview list` /
+  `android preview render <ref> --fqn <fqn>` replace `android studio
+  render-compose-preview`, which Google deprecated in 1.1.17123800. The new
+  command needs no running IDE and renders every variant of a multi-preview
+  (5 PNG in 36 s on the test app, against one before).
+- **`android run` can build.** `android run :app@<variant>` builds, installs
+  and launches; the Gradle output is in the file printed as `Build log:`, and
+  `verification-before-completion` now names that file as the place to look
+  for `BUILD SUCCESSFUL`. The `./gradlew` → `android describe` → `android run
+  --apks` path stays for builds that need Gradle flags. The skill notes that a
+  reference without `@<variant>` means `debug`, which a module with product
+  flavors does not have.
+- **New routing for performance, memory and artifacts.** `android profiler`
+  (`systemtrace`, `heapdump`, `leakcanary`), `android analyze` (size, R8,
+  permissions of an APK / AAB) and `android signals crashes` (Crashlytics).
+  `signals` needs `android auth login`, which the skill leaves to the user.
+- **The rest of the 1.1 command list has a route.** No device connected →
+  `android emulator list` / `start` / `stop`; a new project → `android
+  create`; the current version of an artifact → `android studio
+  version-lookup`; `android signals context` and `heaps` next to `crashes`,
+  with `android auth status` before asking for a sign-in; `android profiler
+  session terminate` for a trace left open; `android device remote` and
+  `device hub` named as the user's tools. A task that fits no route starts
+  with `android help`, not with adb or a script. `create`, `version-lookup`,
+  `emulator list`, `auth status` and `profiler session list` were run;
+  `signals` and `device remote` were only taken as far as their sign-in
+  error.
+- **Contract.** `ANDROID_CLI_FLOOR` is `1.1.0`. `build`, `install`, `input`,
+  `preview`, `emulator stop` and `help` are required commands; `profiler`,
+  `analyze`, `signals`, `auth`, `create` and `device` are conditional;
+  `studio render-compose-preview` is removed. The
+  permission allowlist is unchanged: `Bash(android:*)` already covers the new
+  commands, and `adb shell input` stays for the coordinate fallback.
+
 ## 0.5.3 — 2026-10-01
 
 Run `gor-mobile repair` — the `brainstorming` skill description, three

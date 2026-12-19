@@ -9,26 +9,15 @@ is an Android/Kotlin codebase.
 Load `core` + `debug-*` sections from `$HOME/.gor-mobile/rules/` via
 `manifest.json` at the start of Phase 1 (symptom narrowing).
 
-### Phase-to-model assignment
+### Debugging responsibilities
 
-- **Phase 1 — symptom narrowing.** Main orchestrator (session model).
-  Clarifying what "broken" actually means is judgement work.
-- **Phase 2 — evidence gathering.** Log scan, stack-trace reading,
-  skimming unfamiliar modules for a suspect function — high-volume
-  read-only work. Delegate to Sonnet with read-only tools only:
-
-        Task(
-          subagent_type = "general-purpose",
-          model         = "sonnet",
-          prompt        = <evidence-gathering-prompt>
-        )
-
-  Instruct the subagent to use only Grep / Read / Glob, plus Bash for
-  read-only `ast-index` queries, and to return a
-  structured report (findings + cited file:line references). No Edit,
-  no Write.
-- **Phase 3 — hypothesis formation.** Main orchestrator (session model).
-  Causal reasoning over the evidence is not worth a round-trip.
+- **Phase 1 — symptom narrowing.** Clarify the failure in the main session.
+- **Phase 2 — evidence gathering.** For independent investigations, give a
+  read-only subagent the scope and complexity of each question. Allow file
+  reads, log inspection and read-only ast-index queries. Require findings
+  with file and line references. If delegation is unavailable, gather the
+  same evidence locally.
+- **Phase 3 — hypothesis formation.** Weigh the evidence in the main session.
 - **Phase 4 — reproduce + fix.** Main orchestrator. Verify the fix via the
   task's Gradle/on-device check (per `[[gor-mobile-using-android-cli]]` where
   relevant; Codex: `[[gor-mobile-verification-before-completion]]`). Never
@@ -56,7 +45,7 @@ This sharpens the body's Phase 2 ("read the reference implementation
 COMPLETELY"): for a framework component, the reference IS the official docs /
 artifact source. Only after you know the documented-correct behavior do you form
 the Phase 3 hypothesis — "the docs say X must be Y; the code does Z" — instead of
-"I think X is wrong." Pass the doc/source findings to the Sonnet
+"I think X is wrong." Pass the doc/source findings to the
 evidence-gathering subagent as part of its report.
 
 A fix proposed while your model of "how it should work" comes from memory is
@@ -68,10 +57,10 @@ docs/artifact for the pinned version first, then hypothesize.
 For Android/Kotlin targets, the `android` CLI is the primary tool for
 this phase. Invoke `[[gor-mobile-using-android-cli]]` to get the
 phase→command map. That bridge skill is authoritative for Android
-device ops, replacing direct `adb` / `./gradlew` invocations — except where
-the CLI has no command: **gestures** (`android screen resolve` → `adb shell
-input`) and **device-state reads** (`adb shell dumpsys`, `adb logcat`), which
-are the documented path, and `debroid` for live process state (below).
+device ops, replacing direct `adb` / `./gradlew` invocations: gestures are
+`android input` selectors, traces and heap dumps are `android profiler`. adb
+stays where the CLI has no command — **device-state reads** (`adb shell
+dumpsys`, `adb logcat`) — and `debroid` covers live process state (below).
 
 ### Trace the bug — ast-index first
 
@@ -86,7 +75,7 @@ queries over `Grep` when distilling stack traces or chasing call chains:
 - `ast-index call-tree "<entry>" --depth 3` — call chains for narrowing
   hypotheses.
 
-Pass these instructions to the Sonnet evidence-gathering subagent so it
+Pass these instructions to the evidence-gathering subagent so it
 uses `ast-index` (read-only) instead of `Grep` whenever applicable.
 
 ### Fix where every caller routes through (Phase 4)

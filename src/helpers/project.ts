@@ -123,6 +123,8 @@ const NEUTRAL_ENTRIES = new Set([
   ".gitignore",
   ".DS_Store",
   ".claude",
+  ".agents",
+  ".codex",
   ".idea",
   PROJECT_STATE_DIR,
   LEGACY_PROJECT_MARKER_NAME,
