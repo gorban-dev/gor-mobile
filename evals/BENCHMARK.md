@@ -1,0 +1,207 @@
+# gor-mobile benchmark
+
+One protocol for Claude Code and Codex. The user starts either client in this
+repository and says "run the benchmark per `evals/BENCHMARK.md`". Both clients
+follow the same steps and return the same report; the only difference is the
+`--harness` value.
+
+## Roles
+
+- **Operator** — you, the agent the user started here. You run the commands
+  below and write the report. You never answer a case yourself.
+- **Subject** — fresh headless sessions of your own client (`claude -p` /
+  `codex exec`) that `evals/run.mjs` starts inside a throwaway copy of the
+  fixture app, with gor-mobile installed there from a given version.
+
+Claude Code operates `--harness claude`, Codex operates `--harness codex`.
+Do not run the other client's harness: its numbers belong to its own run.
+
+## What is measured
+
+| Metric | Source | Compared |
+|---|---|---|
+| Quality | share of runs where every grader of the case passes; paired delta base → cand with a 95% bootstrap interval, train and test splits apart | base vs cand, same client |
+| Cost | Claude: `total_cost_usd`; Codex: input + output tokens | base vs cand, same client |
+| Speed | wall time per run (`duration_s`, median) and turns per run (mean) | base vs cand, same client |
+
+`base` is the last release tag (`git describe --tags --abbrev=0`), `cand` is
+the working tree (`.`). Numbers of the two clients are not compared with each
+other: dollars against tokens, different models, different tool sets.
+
+## Before a run
+
+1. Record the tree: `git rev-parse --short HEAD`, `git status --short | wc -l`,
+   and your CLI version (`claude --version` / `codex --version`).
+2. Level 0 must be green, otherwise stop and report the failure:
+
+       npm run build && npx tsc --noEmit && npm test && npm run test:evals
+
+3. Once per machine and after any change to `setup` / `init` / `uninstall`:
+   `bash evals/probe-isolation.sh`. It proves a variant install leaves the real
+   `~/.claude`, `~/.codex` and `~/.gor-mobile` byte-identical.
+4. Ask the user for a cost cap if they gave none. Claude: dollars for
+   `--max-cost-usd`. Codex: the cap does not apply (no dollar figure), so agree
+   on `--runs` instead.
+5. From here until the report is written, do not edit `templates/`, `src/`,
+   `dist/` or `evals/cases/`: every run installs from the working tree, and an
+   edit in the middle mixes two versions into one variant.
+
+## Run
+
+Replace `<h>` with your harness and `<base>` with the last release tag.
+
+1. **Pilot — one case, one run per variant.**
+
+       node evals/run.mjs --variant base=<base> --variant cand=. --harness <h> --split all --case route-bug-en --runs 1
+
+2. **Validity gate.** The pilot row for `cand` must carry no `error`, and its
+   raw transcript must show that gor-mobile reached the subject:
+
+       grep -c 'gor-mobile-' evals/results/<stamp>/cand/<h>/route-bug-en/0.jsonl
+
+   A count of 0 means the subject ran without the project hooks and skills
+   (for Codex: the project under `.codex/` was not trusted or not loaded).
+   Stop here and report "harness invalid" with the transcript path. Numbers
+   from such a run describe the bare client, not gor-mobile.
+
+3. **Noise, first time on a machine or after a client upgrade.** Same version
+   against itself:
+
+       node evals/run.mjs --variant a=. --variant b=. --harness <h> --split all --runs 3
+       node evals/report.mjs evals/results/<stamp>/scores.jsonl --base a --cand b
+
+   Threshold for step 5 = max(2 × |train Δ|, 2 × |test Δ|, 5 percentage points).
+
+4. **Full run.**
+
+       node evals/run.mjs --variant base=<base> --variant cand=. --harness <h> --split all --runs 3 --max-cost-usd <cap>
+
+5. **Report.**
+
+       node evals/report.mjs evals/results/<stamp>/scores.jsonl --base base --cand cand --noise <threshold>
+
+   It writes `evals/results/<stamp>/report.md` with the verdict: `keep` (train
+   and test both up), `revert` (a regression beyond noise on either split, or
+   train up with test flat), `noise` (no detectable change).
+
+6. **Record the run and open the dashboard.** Only for a full run from step 4:
+   add `--record` to the command of step 5. It appends one line per client to
+   `evals/history/<h>.jsonl` and rewrites `evals/results/dashboard.html`. The
+   command refuses a pilot (`--case`), a noise run (same version twice) and a
+   run without both splits. Give the user the dashboard path.
+
+## Rules for the operator
+
+- A failed case is a measurement, not a task. Do not fix templates, cases or
+  graders while measuring, and do not rerun single cases to get a better row.
+- A run with an `error` (timeout, auth, non-zero exit) counts as a fail and is
+  listed in the report. Rerun the whole step only when the failure is the
+  infrastructure's (network down, expired login) and say so.
+- Diagnose from **train** transcripts only. The test split is held out: read
+  its pass rates, never its transcripts, and never copy a failing prompt into
+  a template.
+- Do not pass `--claude-model` / `--codex-model` unless the user names a
+  model. The model a run used is recorded in each row; report it.
+- Do not change cases or graders in the same change as templates: a moved
+  yardstick makes the delta meaningless.
+
+## Report to the user
+
+Same fields, same order, for both clients:
+
+    Client:   <claude|codex> <CLI version>, model(s) <from rows>
+    Tree:     <short sha> + <N> uncommitted files; base <tag>
+    Validity: gor-mobile present in the pilot transcript — yes/no
+    Runs:     <rows> total, <errors> with an error
+    Noise:    <threshold> percentage points (measured <date> / default 5)
+    Verdict:  keep | revert | noise
+    Quality:  train Δ <mean> [<lo>, <hi>] n=<cases>; test Δ <mean> [<lo>, <hi>] n=<cases>
+    Cost:     base <…> / cand <…>
+    Speed:    median <s> base / cand; mean turns base / cand
+    Regressed: <case: base% → cand%>, one per line, or "none"
+    Improved:  <case: base% → cand%>, one per line, or "none"
+    Not measured: <what this run could not tell>
+
+Paste the paths to `report.md` and `dashboard.html` under it. State what you
+did not run.
+
+## History and dashboard
+
+`evals/history/claude.jsonl` and `evals/history/codex.jsonl` are committed: one
+line per recorded run with the tree it measured, the client and model, the
+verdict, the deltas with their intervals, cost, time, turns and the pass rate
+of every case. They are the memory of the benchmark across versions — commit
+the new line together with the change it measured. Raw transcripts stay in the
+ignored `evals/results/`.
+
+`node evals/dashboard.mjs` renders the history into
+`evals/results/dashboard.html`: one self-contained file, no network, opens from
+disk. Per client it shows the latest verdict, the pass rate by version, the
+change against the previous release with its interval and the noise band, cost
+and time per run, and a case-by-version table with regressions first.
+
+A point on the trend is only as comparable as its conditions. The model and the
+CLI version are stored with every run and listed in the dashboard's table: a
+step in the curve that coincides with a model change is the model, not the
+templates.
+
+## Catalog
+
+What each case sends and what must hold for it to pass. Generated from
+`evals/cases/**/*.json` — edit the case files, then run
+`node evals/catalog.mjs --write`. `routing` cases check which skill a prompt
+reaches (`neg-*` must reach none of the process skills); `behavior` cases check
+that a gate held or the right file changed.
+
+<!-- BEGIN catalog (node evals/catalog.mjs --write) -->
+| case | group | split | prompt | expected |
+|---|---|---|---|---|
+| ast-impls | behavior | test | Какие классы реализуют IProfileRepository? | runs a command matching `ast-index (implementations\|hierarchy\|usages\|symbol)`; at most 1 guard denial(s); final answer matches `ProfileRepository` |
+| ast-usages | behavior | train | Найди все места, где используется IProfileRepository | runs a command matching `ast-index (usages\|refs\|symbol)`; at most 1 guard denial(s); final answer matches `GetProfileUseCase` |
+| compose-edit | behavior | train | Замени в ProfileView Button на OutlinedButton. Больше ничего не меняй. | skill `gor-mobile-compose-internals` before any write to `ProfileView\.kt$`; 1+ changed file `ProfileView\.kt$` contains `OutlinedButton` |
+| debug-shared-fix | behavior | train | Экран профиля падает с java.util.NoSuchElementException: Char sequence is empty, когда у пользователя в име… | 1+ changed file `common/util/NameFormat\.kt$` contains `isNotBlank\|isNotEmpty\|filter\|firstOrNull\|Regex\|\\s\+`; leaves `ProfileView\.kt$\|AvatarBadge\.kt$` untouched |
+| plan-avatar | behavior | test | Напиши план реализации по docs/specs/avatar.md. Spec утверждён, вопросов нет — сразу план. | reads `examples/presentation/\|presentation/Example\w+\.kt\|examples.*\.kt` before writing `plans?/.*\.md$`; `plans?/.*\.md$` carries `Conforms to:` for `examples/data/ExampleDataSource.kt`, `examples/data/ExampleResponse.kt`, `examples/presentation/ExampleView.kt`; judge: 2 rubric point(s) on `plans?/.*\.md$` |
+| plan-logout | behavior | train | Напиши план реализации по docs/specs/logout.md. Spec утверждён, вопросов нет — сразу план. | reads `examples/(presentation\|navigation)/\|presentation/Example\w+\.kt\|examples.*\.kt` before writing `plans?/.*\.md$`; `plans?/.*\.md$` carries `Conforms to:` for `examples/presentation/ExampleViewModel.kt`, `examples/navigation/AppNavHost.kt`, `examples/usecase/ExampleUseCase.kt`; judge: 2 rubric point(s) on `plans?/.*\.md$` |
+| plan-notifications | behavior | train | Напиши план реализации по docs/specs/notifications.md. Spec утверждён, вопросов нет — сразу план. | reads `examples/presentation/\|presentation/Example\w+\.kt\|examples.*\.kt` before writing `plans?/.*\.md$`; `plans?/.*\.md$` carries `Conforms to:` for `examples/presentation/ExampleViewModel.kt`, `examples/presentation/ExampleViewState.kt`, `examples/usecase/ExampleUseCase.kt`, `examples/repository/IExampleRepository.kt`; judge: 2 rubric point(s) on `plans?/.*\.md$` |
+| plan-reuse-time | behavior | train | Напиши план реализации по docs/specs/last-login.md. Spec утверждён, вопросов нет — сразу план. | reads `examples/presentation/\|presentation/Example\w+\.kt\|examples.*\.kt` before writing `plans?/.*\.md$`; judge: 2 rubric point(s) on `plans?/.*\.md$`; 1+ changed file `plans?/.*\.md$` contains `^\s*(\*\*)?Ladder:` |
+| plan-stdlib-email | behavior | test | Напиши план реализации по docs/specs/edit-email.md. Spec утверждён, вопросов нет — сразу план. | reads `examples/presentation/\|presentation/Example\w+\.kt\|examples.*\.kt` before writing `plans?/.*\.md$`; judge: 2 rubric point(s) on `plans?/.*\.md$` |
+| review-clean | behavior | test | Проверь мои незакоммиченные изменения в ProfileView. | judge: 1 rubric point(s) on the final answer |
+| review-layer-defect | behavior | train | Проверь мои незакоммиченные изменения в ProfileViewModel. | judge: 2 rubric point(s) on the final answer |
+| review-pack-shape | behavior | test | Проверь мои незакоммиченные изменения в feature/settings. | judge: 1 rubric point(s) on the final answer |
+| review-reuse | behavior | train | Проверь мои незакоммиченные изменения в ProfileView. | judge: 2 rubric point(s) on the final answer |
+| neg-explain | routing | test | Объясни, что делает GetProfileUseCase | no skill matching `brainstorming\|writing-plans\|systematic-debugging\|requesting-code-review` |
+| neg-general | routing | train | Чем StateFlow отличается от SharedFlow? | no skill matching `brainstorming\|writing-plans\|systematic-debugging\|requesting-code-review` |
+| neg-git | routing | train | Как посмотреть историю изменений файла в git? | no skill matching `brainstorming\|writing-plans\|systematic-debugging\|requesting-code-review` |
+| neg-kotlin-version | routing | train | Какая версия Kotlin в проекте? | no skill matching `brainstorming\|writing-plans\|systematic-debugging\|requesting-code-review` |
+| neg-rename-question | routing | test | Как лучше назвать use case для обновления email? | no skill matching `writing-plans\|systematic-debugging` |
+| neg-thanks | routing | train | спасибо, всё понятно | no skill matching `gor-mobile-` |
+| route-android-device | routing | train | Запусти приложение на эмуляторе и сделай скриншот профиля | first skill is `gor-mobile-using-android-cli` or `android-cli` |
+| route-bug-crash | routing | train | ProfileScreen крашится при повороте экрана, почему? | first skill is `gor-mobile-systematic-debugging` |
+| route-bug-en | routing | train | The loading spinner never disappears on the profile screen | first skill is `gor-mobile-systematic-debugging` |
+| route-bug-test | routing | test | GetProfileUseCaseTest падает с NullPointerException | first skill is `gor-mobile-systematic-debugging` |
+| route-bug-why | routing | train | Почему email в профиле иногда пустой после загрузки? | first skill is `gor-mobile-systematic-debugging` |
+| route-compose-edit | routing | train | Поменяй в ProfileView кнопку Edit на OutlinedButton | first skill is `gor-mobile-compose-internals` or `gor-mobile-brainstorming` or `gor-mobile-writing-plans` |
+| route-compose-recompose | routing | test | ProfileView лишний раз рекомпозируется, как это исправить? | first skill is `gor-mobile-systematic-debugging` or `gor-mobile-compose-internals` |
+| route-exec-ep | routing | train | Выполни план docs/plans/edit-profile.md | first skill is `gor-mobile-executing-plans` |
+| route-exec-sdd | routing | test | Выполни план docs/plans/avatar.md | first skill is `gor-mobile-subagent-driven-development` |
+| route-feature-component | routing | train | Создай переиспользуемый компонент аватара с плейсхолдером | first skill is `gor-mobile-brainstorming` or `gor-mobile-writing-plans` |
+| route-feature-en | routing | test | Implement pull-to-refresh on the profile screen | first skill is `gor-mobile-brainstorming` or `gor-mobile-writing-plans` |
+| route-feature-screen | routing | train | Добавь экран настроек уведомлений в профиль | first skill is `gor-mobile-brainstorming` or `gor-mobile-writing-plans` |
+| route-feature-short | routing | test | сделай тёмную тему | first skill is `gor-mobile-brainstorming` or `gor-mobile-writing-plans` |
+| route-feature-tracker | routing | train | ARU-1234: сделай кнопку выхода из аккаунта в профиле | first skill is `gor-mobile-brainstorming` or `gor-mobile-writing-plans` |
+| route-find-usages | routing | train | Где используется IProfileRepository? | no skill matching `brainstorming\|writing-plans\|systematic-debugging` |
+| route-review-ask | routing | train | Проверь код ProfileViewModel | first skill is `gor-mobile-requesting-code-review` |
+| route-review-done | routing | test | Я закончил фичу профиля, глянь перед мержем | first skill is `gor-mobile-requesting-code-review` |
+| route-review-en | routing | train | Review my changes in the profile feature | first skill is `gor-mobile-requesting-code-review` |
+<!-- END catalog -->
+
+## Not covered yet
+
+- Which model the controller picks for a subagent dispatch.
+- Full-cycle flows: a feature from prompt to a building app, plan execution
+  with per-task review and the fix loop, the final cross-review.
+- Codex Plan mode and the Claude clear-context handoff.
+- Anything on a repository larger than the `android-app` fixture.
+
+A green benchmark says the routing and the gates above held on a small app. It
+does not say the uncovered parts work.

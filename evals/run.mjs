@@ -69,6 +69,7 @@ async function runOnce(variant, kase, harness, n, resultsDir) {
   const run = prepareRun(variant, kase, { repo: REPO, root: ROOT, registry: REGISTRY });
   try {
     const timeoutMs = (kase.timeout_s ?? 900) * 1000;
+    const started = Date.now();
     let res;
     if (harness === "claude") {
       const tools = kase.allowed_tools ?? DEFAULT_TOOLS;
@@ -82,6 +83,7 @@ async function runOnce(variant, kase, harness, n, resultsDir) {
       if (values["codex-model"]) args.splice(1, 0, "-m", values["codex-model"]);
       res = await exec("codex", args, { cwd: run.workdir, env: { ...variant.runEnv, CODEX_HOME: run.codexHome }, timeoutMs });
     }
+    const duration_s = Math.round((Date.now() - started) / 100) / 10;
     const rawDir = join(resultsDir, variant.name, harness, kase.name);
     mkdirSync(rawDir, { recursive: true });
     writeFileSync(join(rawDir, `${n}.jsonl`), res.out);
@@ -94,7 +96,8 @@ async function runOnce(variant, kase, harness, n, resultsDir) {
     return {
       variant: variant.name, harness, case: kase.name, split: kase.split, run: n,
       pass: !error && grades.every((g) => g.pass), error, grades,
-      cost_usd: meta.cost_usd, tokens: meta.input_tokens !== undefined ? meta.input_tokens + meta.output_tokens : undefined, model: meta.model
+      cost_usd: meta.cost_usd, tokens: meta.input_tokens !== undefined ? meta.input_tokens + meta.output_tokens : undefined, model: meta.model,
+      duration_s, turns: meta.turns
     };
   } finally {
     teardownRun(run, variant, REGISTRY);
@@ -149,6 +152,17 @@ try {
   }
   const cases = loadCases();
   for (const [name, spec] of specs) variants.push(prepareVariant(name, spec, { repo: REPO, root: ROOT, harnesses }));
+  // What was measured, for report.mjs --record: results rows only carry variant names.
+  const git = (...a) => { try { return execFileSync("git", a, { cwd: REPO, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim(); } catch { return null; } };
+  const cliVersion = (cmd) => { try { return execFileSync(cmd, ["--version"], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim(); } catch { return null; } };
+  const describe = ([, spec]) => spec === "."
+    ? { ref: "working tree", sha: git("rev-parse", "--short", "HEAD"), dirty: (git("status", "--porcelain") ?? "").split("\n").filter(Boolean).length, version: JSON.parse(readFileSync(join(REPO, "package.json"), "utf8")).version }
+    : { ref: spec, sha: git("rev-parse", "--short", spec), dirty: 0, version: (() => { try { return JSON.parse(git("show", `${spec}:package.json`)).version; } catch { return spec; } })() };
+  writeFileSync(join(resultsDir, "meta.json"), JSON.stringify({
+    stamp, date: new Date().toISOString(), split: values.split, case: values.case ?? null,
+    variants: Object.fromEntries(specs.map((s) => [s[0], describe(s)])),
+    cli: Object.fromEntries(harnesses.map((h) => [h, cliVersion(h)]))
+  }, null, 2));
   const tasks = [];
   for (const kase of cases) for (const harness of harnesses) {
     if (!kase.harness.includes(harness)) continue;

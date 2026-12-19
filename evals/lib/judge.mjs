@@ -24,13 +24,15 @@ export function parseJudge(out, n) {
 
 // Empty cwd: no gor-mobile marker, so the project hooks stay silent.
 // Transient API failures (overload, rate limit) retry; the last error carries stderr.
+// The judge is a measuring instrument: calibrate-judge.mjs validates one model,
+// so it stays fixed while the workflow under test picks its own.
 export async function judgeText(text, rubric, model = "sonnet", attempts = 3) {
   const cwd = mkdtempSync(join(tmpdir(), "judge-"));
   try {
     for (let i = 1; ; i++) {
       try {
         const { stdout } = await run("claude", [
-          "-p", buildJudgePrompt(text, rubric), "--model", model, "--tools", "",
+          "-p", buildJudgePrompt(text, rubric), ...(model ? ["--model", model] : []), "--tools", "",
           "--max-turns", "1", "--output-format", "json", "--no-session-persistence"
         ], { cwd, maxBuffer: 16 << 20, timeout: 180_000 });
         const result = JSON.parse(stdout).result ?? "";

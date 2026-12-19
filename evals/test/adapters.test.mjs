@@ -11,7 +11,7 @@ test("claude: skill, read, deny, bash, write, meta", () => {
   const kinds = events.map((e) => e.kind);
   assert.deepEqual(kinds, ["text", "skill", "read", "tool", "deny", "bash", "write"]);
   assert.equal(events[1].name, "gor-mobile-brainstorming");
-  assert.equal(meta.model, "claude-opus-5-5");
+  assert.equal(meta.model, "fixture-model");
   assert.equal(meta.cost_usd, 0.18);
   assert.equal(meta.final_text, "done");
 });

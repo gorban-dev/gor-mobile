@@ -19,7 +19,7 @@ export function parseCodex(lines) {
     if (m.type === "turn.completed") {
       for (const k of ["input_tokens", "cached_input_tokens", "output_tokens"]) meta[k] += m.usage?.[k] ?? 0;
     }
-    if (m.type === "turn.completed") meta.completed = true;
+    if (m.type === "turn.completed") { meta.completed = true; meta.turns = (meta.turns ?? 0) + 1; }
     if (m.type === "turn.failed") meta.error_message = m.error?.message ?? "turn.failed";
     if (m.type === "error") meta.error_message ??= m.message ?? "error";
     if (m.type !== "item.completed") continue;
