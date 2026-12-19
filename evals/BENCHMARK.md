@@ -13,6 +13,14 @@ follow the same steps and return the same report; the only difference is the
   `codex exec`) that `evals/run.mjs` starts inside a throwaway copy of the
   fixture app, with gor-mobile installed there from a given version.
 
+A Claude subject starts with `--strict-mcp-config --setting-sources
+project,local`: it sees what gor-mobile installed into the run directory and
+not the operator's own plugins and MCP servers. On a working machine those add
+hundreds of tool definitions to every turn (measured: 285 tools, about 160K
+tokens per turn, $4 for one four-turn routing run against $0.6 without them)
+and tie the numbers to that machine. `--user-env` brings them back when the
+question is how gor-mobile behaves next to other plugins.
+
 Claude Code operates `--harness claude`, Codex operates `--harness codex`.
 Do not run the other client's harness: its numbers belong to its own run.
 

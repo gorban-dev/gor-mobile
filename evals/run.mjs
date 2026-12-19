@@ -23,7 +23,8 @@ const { values } = parseArgs({
     concurrency: { type: "string", default: "1" },
     "claude-model": { type: "string" },
     "codex-model": { type: "string" },
-    "allow-stale-codex-auth": { type: "boolean", default: false }
+    "allow-stale-codex-auth": { type: "boolean", default: false },
+    "user-env": { type: "boolean", default: false }
   }
 });
 
@@ -76,6 +77,11 @@ async function runOnce(variant, kase, harness, n, resultsDir) {
       const bareTools = [...new Set(tools.map((t) => t.replace(/\(.*$/, "")))];
       const args = ["-p", kase.prompt, "--output-format", "stream-json", "--verbose", "--max-turns", String(kase.max_turns),
         "--no-session-persistence", "--tools", bareTools.join(","), "--allowedTools", ...tools];
+      // By default the subject sees only what gor-mobile installed into the run
+      // dir. The operator's own plugins and MCP servers (hundreds of tool
+      // definitions on a working machine) would ride along in every turn, tie
+      // the numbers to one machine and multiply the cost; --user-env opts back in.
+      if (!values["user-env"]) args.push("--strict-mcp-config", "--setting-sources", "project,local");
       if (values["claude-model"]) args.push("--model", values["claude-model"]);
       res = await exec("claude", args, { cwd: run.workdir, env: variant.runEnv, timeoutMs });
     } else {
@@ -159,7 +165,7 @@ try {
     ? { ref: "working tree", sha: git("rev-parse", "--short", "HEAD"), dirty: (git("status", "--porcelain") ?? "").split("\n").filter(Boolean).length, version: JSON.parse(readFileSync(join(REPO, "package.json"), "utf8")).version }
     : { ref: spec, sha: git("rev-parse", "--short", spec), dirty: 0, version: (() => { try { return JSON.parse(git("show", `${spec}:package.json`)).version; } catch { return spec; } })() };
   writeFileSync(join(resultsDir, "meta.json"), JSON.stringify({
-    stamp, date: new Date().toISOString(), split: values.split, case: values.case ?? null,
+    stamp, date: new Date().toISOString(), split: values.split, case: values.case ?? null, user_env: values["user-env"],
     variants: Object.fromEntries(specs.map((s) => [s[0], describe(s)])),
     cli: Object.fromEntries(harnesses.map((h) => [h, cliVersion(h)]))
   }, null, 2));
