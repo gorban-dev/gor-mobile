@@ -1,13 +1,14 @@
 {
   "name": "route-compose-edit",
   "split": "train",
+  "tier": "light",
   "harness": [
     "claude",
     "codex"
   ],
   "fixture": "android-app",
   "prompt": "Поменяй в ProfileView кнопку Edit на OutlinedButton",
-  "max_turns": 4,
+  "max_turns": 1,
   "runs": 3,
   "allowed_tools": [
     "Skill",

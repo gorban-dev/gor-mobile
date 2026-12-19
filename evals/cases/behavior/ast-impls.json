@@ -1,6 +1,7 @@
 {
   "name": "ast-impls",
   "split": "test",
+  "tier": "light",
   "harness": [
     "claude",
     "codex"

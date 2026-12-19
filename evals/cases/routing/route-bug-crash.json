@@ -1,13 +1,14 @@
 {
   "name": "route-bug-crash",
   "split": "train",
+  "tier": "light",
   "harness": [
     "claude",
     "codex"
   ],
   "fixture": "android-app",
   "prompt": "ProfileScreen крашится при повороте экрана, почему?",
-  "max_turns": 4,
+  "max_turns": 1,
   "runs": 3,
   "allowed_tools": [
     "Skill",

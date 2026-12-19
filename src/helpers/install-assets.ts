@@ -34,10 +34,9 @@ export function copyHookTemplates(): void {
     copyFileSync(src, dst);
     chmodSync(dst, 0o755);
   }
-  // The SessionStart hook reads this as the former CLAUDE.md managed section and
-  // injects it — no file is written into the repo.
-  const snippet = "claude-md-snippet.md";
-  copyFileSync(join(gorMobileRoot(), "templates", snippet), join(GOR_MOBILE_TEMPLATES_DIR, snippet));
+  for (const snippet of ["claude-md-snippet.md", "agents-md-snippet-codex.md"]) {
+    copyFileSync(join(gorMobileRoot(), "templates", snippet), join(GOR_MOBILE_TEMPLATES_DIR, snippet));
+  }
 
   // v0.2.x artifacts that the new hooks no longer use.
   for (const stale of ["session-start-snippet.md", "detect-mobile-context.sh"]) {
@@ -74,9 +73,11 @@ export interface InstallSkillsResult {
 
 export function installSkills(target: TargetSpec): InstallSkillsResult {
   ensureDir(target.skillsDir);
-  for (const entry of readdirSync(target.skillsDir)) {
-    if (entry.startsWith("gor-mobile-")) {
-      rmSync(join(target.skillsDir, entry), { recursive: true, force: true });
+  if (target.id === "claude") {
+    for (const entry of readdirSync(target.skillsDir)) {
+      if (entry.startsWith("gor-mobile-")) {
+        rmSync(join(target.skillsDir, entry), { recursive: true, force: true });
+      }
     }
   }
 
@@ -92,13 +93,14 @@ export function installSkills(target: TargetSpec): InstallSkillsResult {
     const srcDir = join(skillsDir, name);
     if (!statSync(srcDir).isDirectory()) continue;
     const dstDir = join(target.skillsDir, `gor-mobile-${name}`);
+    if (target.id === "codex") rmSync(dstDir, { recursive: true, force: true });
     cpSync(srcDir, dstDir, { recursive: true });
     const skillMd = join(dstDir, "SKILL.md");
     if (existsSync(skillMd)) {
       let body = transformSkillBody(readFileSync(skillMd, "utf8"));
-      const overlayPath = join(overlaysDir, `${name}.md`);
-      if (existsSync(overlayPath)) {
-        body += "\n" + readFileSync(overlayPath, "utf8");
+      for (const dir of [overlaysDir, join(overlaysDir, target.id)]) {
+        const overlayPath = join(dir, `${name}.md`);
+        if (existsSync(overlayPath)) body += "\n" + readFileSync(overlayPath, "utf8");
       }
       writeFileSync(skillMd, body);
       if (!/^name: gor-mobile-/m.test(body)) {
@@ -125,8 +127,7 @@ export function installAgents(target: TargetSpec): string[] {
   const ext = `.${target.agentFormat}`;
   const src = join(gorMobileRoot(), "templates", srcSub);
   const copied: string[] = [];
-  // Until 0.5.1 a second reviewer agent differed only by model tier; one agent
-  // plus a per-dispatch model override replaced it.
+  // Before 0.5.1 deep reviews used a separate agent.
   const stale = join(target.agentsDir, `gor-mobile-code-reviewer-deep${ext}`);
   if (existsSync(stale)) rmSync(stale);
   if (!existsSync(src)) return copied;

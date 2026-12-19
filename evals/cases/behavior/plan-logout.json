@@ -1,6 +1,7 @@
 {
   "name": "plan-logout",
   "split": "train",
+  "tier": "heavy",
   "harness": [
     "claude",
     "codex"

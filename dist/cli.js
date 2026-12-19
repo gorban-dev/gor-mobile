@@ -5,7 +5,7 @@ import { Command } from "commander";
 import { homedir } from "os";
 import { join, resolve, dirname } from "path";
 import { fileURLToPath } from "url";
-var GOR_MOBILE_VERSION = "0.5.3";
+var GOR_MOBILE_VERSION = "0.6.0";
 var HOME = homedir();
 var GOR_MOBILE_HOME = process.env.GOR_MOBILE_HOME ?? join(HOME, ".gor-mobile");
 var GOR_MOBILE_RULES_DIR = join(GOR_MOBILE_HOME, "rules");
@@ -50,9 +50,9 @@ function gorMobileRoot() {
 }
 
 // src/commands/setup.ts
-import { existsSync as existsSync14, readdirSync as readdirSync5 } from "fs";
-import { join as join10 } from "path";
-import { execa as execa6 } from "execa";
+import { existsSync as existsSync15, readdirSync as readdirSync6 } from "fs";
+import { join as join11 } from "path";
+import { execa as execa7 } from "execa";
 import pc7 from "picocolors";
 import { cancel as cancel3, isCancel as isCancel3 } from "@clack/prompts";
 
@@ -102,7 +102,7 @@ function isManagedEntry(entry, hookType) {
   if ((entry._managed_by ?? "") === MANAGED_TAG) return true;
   const marker = HOOK_MARKER[hookType];
   return (entry.hooks ?? []).some(
-    (h) => h.type === "command" && h.command.includes(marker)
+    (h) => h.type === "command" && typeof h.command === "string" && h.command.includes(marker)
   );
 }
 function ensureSettingsFile(hooksFile) {
@@ -112,17 +112,13 @@ function ensureSettingsFile(hooksFile) {
   }
   return readJsonSafe(hooksFile, {});
 }
-function upsertHook(hooksFile, hookType, matcher, command, shell) {
+function upsertHook(target, hookType) {
+  const { hooksFile } = target;
   const settings = ensureSettingsFile(hooksFile);
   settings.hooks = settings.hooks ?? {};
   const existing = settings.hooks[hookType] ?? [];
   const previous = existing.filter((entry) => !isManagedEntry(entry, hookType));
-  const next = {
-    _managed_by: MANAGED_TAG,
-    matcher,
-    hooks: [shell ? { type: "command", command, shell } : { type: "command", command }]
-  };
-  settings.hooks[hookType] = [...previous, next];
+  settings.hooks[hookType] = [...previous, expectedHook(target, hookType)];
   writeJson(hooksFile, settings);
   return { collapsed: existing.length - previous.length };
 }
@@ -140,36 +136,43 @@ function removeHook(hooksFile, hookType) {
   }
   writeJson(hooksFile, settings);
 }
-function sessionStartCommand(target) {
-  const base = `bash "${GOR_MOBILE_HOME}/templates/session-start-hook.sh"`;
-  return target.id === "claude" ? base : `GORM_SKILLS_DIR="${target.skillsDir}" ${base}`;
+function expectedHook(target, event) {
+  const codex = target.id === "codex";
+  const matchers = {
+    SessionStart: codex ? "startup|clear|compact|resume|fork" : "startup|clear|compact|resume",
+    UserPromptSubmit: "",
+    PreToolUse: codex ? "Bash" : "Grep|Bash"
+  };
+  const prefix2 = codex && event !== "PreToolUse" ? "GORM_CODEX=1 " : "";
+  const command = `${prefix2}bash "${GOR_MOBILE_HOME}/${HOOK_MARKER[event]}"`;
+  return {
+    _managed_by: MANAGED_TAG,
+    matcher: matchers[event],
+    hooks: [codex ? { type: "command", command } : { type: "command", command, shell: "bash" }]
+  };
 }
-function hookShell(target) {
-  return target.id === "claude" ? "bash" : void 0;
+function hookMatchesTemplate(event, target) {
+  const settings = readJsonSafe(target.hooksFile, {});
+  const entry = settings.hooks?.[event]?.find((item) => isManagedEntry(item, event));
+  const expected = expectedHook(target, event);
+  const actual = entry?.hooks?.[0];
+  const wanted = expected.hooks[0];
+  return entry?.matcher === expected.matcher && entry.hooks?.length === 1 && actual?.type === wanted.type && actual.command === wanted.command && actual.shell === wanted.shell;
 }
 function installSessionStartHook(target) {
-  return upsertHook(
-    target.hooksFile,
-    "SessionStart",
-    "startup|clear|compact|resume",
-    sessionStartCommand(target),
-    hookShell(target)
-  );
+  return upsertHook(target, "SessionStart");
 }
 function removeSessionStartHook(target) {
   removeHook(target.hooksFile, "SessionStart");
 }
 function installUserPromptSubmitHook(target) {
-  const cmd = `bash "${GOR_MOBILE_HOME}/templates/user-prompt-submit-hook.sh"`;
-  return upsertHook(target.hooksFile, "UserPromptSubmit", "", cmd, hookShell(target));
+  return upsertHook(target, "UserPromptSubmit");
 }
 function removeUserPromptSubmitHook(target) {
   removeHook(target.hooksFile, "UserPromptSubmit");
 }
 function installAstIndexGuardHook(target) {
-  const cmd = `bash "${GOR_MOBILE_HOME}/templates/ast-index-guard-hook.sh"`;
-  const matcher = target.id === "claude" ? "Grep|Bash" : "Bash";
-  return upsertHook(target.hooksFile, "PreToolUse", matcher, cmd, hookShell(target));
+  return upsertHook(target, "PreToolUse");
 }
 function removeAstIndexGuardHook(target) {
   removeHook(target.hooksFile, "PreToolUse");
@@ -199,9 +202,9 @@ var AGENT_PERMISSION_ENTRIES = [
   "Bash(./gradlew:*)",
   // on-device verification via the android CLI must run unprompted
   "Bash(android:*)",
-  // The android CLI deploys and resolves tap targets but executes no gesture
-  // and reads no device state, so the documented pipeline ends in `adb` (see
-  // the using-android-cli skill). Subcommands are listed one by one: a blanket
+  // The android CLI reads no device state, and `android input` cannot reach a
+  // node without text or content description, so those two paths end in `adb`
+  // (see the using-android-cli skill). Subcommands are listed one by one: a blanket
   // `adb shell` entry is a shell on the device, which is not what a
   // verification step needs.
   "Bash(adb devices:*)",
@@ -219,6 +222,8 @@ var AGENT_PERMISSION_ENTRIES = [
   "Bash(xcodebuild:*)",
   "Bash(xcrun simctl:*)"
 ];
+var CROSS_REVIEW_ENV = "GOR_MOBILE_CROSS_REVIEW=1";
+var CROSS_REVIEW_HELPER_ENTRY = "Bash(node .claude/skills/gor-mobile-requesting-code-review/scripts/cross-review.mjs:*)";
 function codexCompanionAllowEntry() {
   const codexDir = join2(HOME, ".claude", "plugins", "cache", "openai-codex", "codex");
   if (!existsSync2(codexDir)) return null;
@@ -240,18 +245,18 @@ function codexCompanionAllowEntry() {
     }
     if (!newest || mtimeMs > newest.mtimeMs) newest = { scriptPath, mtimeMs };
   }
-  return newest ? `Bash(node ${newest.scriptPath}:*)` : null;
+  return newest ? `Bash(${CROSS_REVIEW_ENV} node ${newest.scriptPath}:*)` : null;
 }
 function staleCodexCompanionEntries(managed) {
   const current = codexCompanionAllowEntry();
-  const pattern = /^Bash\(node .*codex-companion\.mjs:\*\)$/;
+  const pattern = /^Bash\((?:GOR_MOBILE_CROSS_REVIEW=1 )?node .*codex-companion\.mjs:\*\)$/;
   return managed.filter((e) => pattern.test(e) && e !== current);
 }
 function sddScriptsAllowEntry() {
   return `Bash(${join2(GOR_MOBILE_HOME, "scripts")}/:*)`;
 }
 function dynamicAgentAllowEntries() {
-  const entries = [sddScriptsAllowEntry()];
+  const entries = [sddScriptsAllowEntry(), CROSS_REVIEW_HELPER_ENTRY];
   const codex = codexCompanionAllowEntry();
   if (codex) entries.push(codex);
   return entries;
@@ -401,32 +406,71 @@ function parseTargetFlag(raw) {
   }
   return out;
 }
+function projectCodexSpec(root) {
+  const home = join3(root, ".codex");
+  return {
+    ...TARGETS.codex,
+    scope: "project",
+    home,
+    skillsDir: join3(root, ".agents", "skills"),
+    agentsDir: join3(home, "agents"),
+    hooksFile: join3(home, "hooks.json"),
+    instructionsFile: "",
+    supportsStatusLine: false,
+    statusLineKind: null
+  };
+}
 
 // src/android-contract.ts
-var ANDROID_CLI_FLOOR = "1.0.0";
+var ANDROID_CLI_FLOOR = "1.1.0";
 var ANDROID_CONTRACT = [
   { command: ["describe"], phase: "plan", purpose: "JSON metadata: build targets + APK paths" },
   { command: ["info"], phase: "plan", purpose: "SDK location / environment" },
-  { command: ["run"], phase: "execute", purpose: "deploy + launch APK (replaces adb install)" },
+  { command: ["build"], phase: "execute", purpose: "build a target by build reference" },
+  { command: ["install"], phase: "execute", purpose: "deploy without launching" },
+  { command: ["run"], phase: "execute", purpose: "build by reference or take APKs, deploy + launch (replaces adb install)" },
   { command: ["sdk", "list"], phase: "execute", purpose: "installed vs available SDK packages" },
   { command: ["sdk", "install"], phase: "execute", purpose: "pull a missing platform" },
   { command: ["screen", "capture"], phase: "verify", purpose: "device screenshot (PNG)" },
-  { command: ["screen", "resolve"], phase: "verify", purpose: "annotated-label \u2192 tap coords" },
+  { command: ["screen", "resolve"], phase: "verify", purpose: "annotated-label \u2192 tap coords (fallback for nodes without a selector)" },
   { command: ["layout"], phase: "verify", purpose: "UI tree as JSON" },
+  { command: ["input", "tap"], phase: "verify", purpose: "tap an element by selector" },
+  { command: ["input", "text"], phase: "verify", purpose: "type into an element by selector" },
+  { command: ["input", "scroll"], phase: "verify", purpose: "scroll a container, optionally until a target appears" },
+  { command: ["input", "swipe"], phase: "verify", purpose: "swipe from an element" },
+  { command: ["input", "key"], phase: "verify", purpose: "press a key (back, enter, \u2026)" },
+  { command: ["preview", "list"], phase: "verify", purpose: "list @Preview functions of a target" },
+  { command: ["preview", "render"], phase: "verify", purpose: "render @Preview functions to PNG without a device or IDE" },
+  { command: ["preview", "release"], phase: "verify", purpose: "free the warm preview renderer" },
   { command: ["emulator", "list"], phase: "execute", purpose: "list AVDs" },
   { command: ["emulator", "start"], phase: "execute", purpose: "boot an AVD" },
+  { command: ["emulator", "stop"], phase: "execute", purpose: "shut an AVD down" },
   { command: ["docs", "search"], phase: "research", purpose: "search authoritative Android docs" },
   { command: ["docs", "fetch"], phase: "research", purpose: "fetch a doc article" },
   { command: ["skills", "list"], phase: "meta", purpose: "browse Google's optional skill catalog" },
   { command: ["skills", "add"], phase: "meta", purpose: "install an optional Google skill" },
   { command: ["skills", "remove"], phase: "meta", purpose: "remove an optional Google skill" },
   { command: ["init"], phase: "meta", purpose: "install the stock android-cli skill" },
+  { command: ["help"], phase: "meta", purpose: "full command list \u2014 the fallback when no route fits" },
   // studio group — conditional: needs a running Android Studio (Quail+) instance.
   { command: ["studio", "analyze-file"], phase: "debug", purpose: "IDE-level file inspection", conditional: true },
-  { command: ["studio", "render-compose-preview"], phase: "debug", purpose: "render a Compose preview", conditional: true },
   { command: ["studio", "find-declaration"], phase: "plan", purpose: "semantic declaration lookup (after ast-index)", conditional: true },
   { command: ["studio", "find-usages"], phase: "plan", purpose: "semantic usage lookup (after ast-index)", conditional: true },
-  { command: ["studio", "version-lookup"], phase: "research", purpose: "latest Maven/Android versions", conditional: true }
+  { command: ["studio", "version-lookup"], phase: "research", purpose: "latest Maven/Android versions", conditional: true },
+  // task-specific groups — conditional: a session that never profiles or ships needs none of them.
+  { command: ["profiler", "systemtrace"], phase: "debug", purpose: "Perfetto system trace, incl. Compose composition", conditional: true },
+  { command: ["profiler", "heapdump"], phase: "debug", purpose: "JVM heap dump", conditional: true },
+  { command: ["profiler", "leakcanary"], phase: "debug", purpose: "leak detection via LeakCanary", conditional: true },
+  { command: ["analyze"], phase: "verify", purpose: "APK/AAB/AAR report: size, R8, permissions", conditional: true },
+  { command: ["profiler", "session"], phase: "debug", purpose: "list / terminate profiling sessions, restore the device", conditional: true },
+  { command: ["signals", "crashes"], phase: "debug", purpose: "Crashlytics field crashes (needs android auth login)", conditional: true },
+  { command: ["signals", "heaps"], phase: "debug", purpose: "field heap dumps from low-memory events", conditional: true },
+  { command: ["signals", "context"], phase: "debug", purpose: "Crashlytics projects and apps (source of --firebase-app)", conditional: true },
+  { command: ["auth", "login"], phase: "meta", purpose: "Google sign-in for signals / remote devices (user runs it)", conditional: true },
+  { command: ["auth", "status"], phase: "meta", purpose: "signed-in account check before signals / remote devices", conditional: true },
+  { command: ["create"], phase: "execute", purpose: "scaffold a new project from a template (greenfield)", conditional: true },
+  { command: ["device", "remote"], phase: "verify", purpose: "reserve / connect a remote physical device (user-owned)", conditional: true },
+  { command: ["device", "hub"], phase: "verify", purpose: "mirroring window for a person, not a verification step", conditional: true }
 ];
 function requiredTopLevelCommands() {
   return [...new Set(ANDROID_CONTRACT.filter((c) => !c.conditional).map((c) => c.command[0]))];
@@ -688,26 +732,6 @@ async function uninstallAndroidCli() {
   }
   return { removed, errors };
 }
-async function runAndroidInit(target = TARGETS.claude) {
-  const cli = androidCliPath();
-  if (!cli) return { ran: false, skillInstalled: false };
-  const skillPath = androidCliSkillPath(target.skillsDir);
-  try {
-    const res = await execa2(cli, ["init"], { reject: false, timeout: 3e4 });
-    const ok = res.exitCode === 0;
-    return {
-      ran: true,
-      skillInstalled: existsSync4(skillPath),
-      error: ok ? void 0 : (res.stderr || res.stdout || "").toString().slice(0, 200)
-    };
-  } catch (err) {
-    return {
-      ran: true,
-      skillInstalled: existsSync4(skillPath),
-      error: err.message
-    };
-  }
-}
 async function provisionProjectAndroidSkill(projectSkillsDir) {
   const cli = androidCliPath();
   const dst = join5(projectSkillsDir, "android-cli");
@@ -838,6 +862,11 @@ async function ensureAndroidCliCurrent(opts = {}) {
   }
 }
 
+// src/helpers/codex-project.ts
+import { existsSync as existsSync7, readFileSync as readFileSync4, readdirSync as readdirSync4, rmSync as rmSync3, writeFileSync as writeFileSync4 } from "fs";
+import { join as join7 } from "path";
+import { execa as execa3 } from "execa";
+
 // src/helpers/claude-md-section.ts
 import { existsSync as existsSync5, readFileSync as readFileSync2, writeFileSync as writeFileSync2 } from "fs";
 function readCurrent(file) {
@@ -861,23 +890,6 @@ function stripManagedSection(content) {
   }
   return out.join("\n");
 }
-function writeManagedSection(file, snippetPath) {
-  if (!existsSync5(snippetPath)) {
-    throw new Error(`snippet not found: ${snippetPath}`);
-  }
-  ensureParentDir(file);
-  const existing = readCurrent(file);
-  const stripped = stripManagedSection(existing);
-  const snippet = readFileSync2(snippetPath, "utf8");
-  const prefix2 = stripped.length > 0 && !stripped.endsWith("\n") ? `${stripped}
-` : stripped;
-  const next = `${prefix2}
-${SECTION_BEGIN}
-${snippet.endsWith("\n") ? snippet : `${snippet}
-`}${SECTION_END}
-`;
-  writeFileSync2(file, next);
-}
 function removeManagedSection(file) {
   if (!existsSync5(file)) return;
   const stripped = stripManagedSection(readCurrent(file));
@@ -888,27 +900,325 @@ function hasManagedSection(file) {
   return readFileSync2(file, "utf8").includes(SECTION_BEGIN);
 }
 
+// src/helpers/install-assets.ts
+import {
+  cpSync as cpSync2,
+  chmodSync,
+  copyFileSync,
+  existsSync as existsSync6,
+  readdirSync as readdirSync3,
+  readFileSync as readFileSync3,
+  rmSync as rmSync2,
+  statSync as statSync2,
+  writeFileSync as writeFileSync3
+} from "fs";
+import { basename, join as join6 } from "path";
+function copyHookTemplates() {
+  ensureDir(GOR_MOBILE_TEMPLATES_DIR);
+  const scripts = [
+    "session-start-hook.sh",
+    "user-prompt-submit-hook.sh",
+    "ast-index-guard-hook.sh",
+    "statusline-command.sh",
+    "statusline-cat.sh"
+  ];
+  for (const name of scripts) {
+    const src = join6(gorMobileRoot(), "templates", name);
+    const dst = join6(GOR_MOBILE_TEMPLATES_DIR, name);
+    copyFileSync(src, dst);
+    chmodSync(dst, 493);
+  }
+  for (const snippet of ["claude-md-snippet.md", "agents-md-snippet-codex.md"]) {
+    copyFileSync(join6(gorMobileRoot(), "templates", snippet), join6(GOR_MOBILE_TEMPLATES_DIR, snippet));
+  }
+  for (const stale of ["session-start-snippet.md", "detect-mobile-context.sh"]) {
+    const p = join6(GOR_MOBILE_TEMPLATES_DIR, stale);
+    if (existsSync6(p)) rmSync2(p);
+  }
+}
+function transformSkillBody(content) {
+  return content.replace(/superpowers:/g, "gor-mobile-").replace(/^name: /gm, "name: gor-mobile-").replace(
+    /"Invoke brainstorming skill"/g,
+    '"Invoke gor-mobile-brainstorming skill"'
+  ).replace(
+    /"Invoke writing-plans skill"/g,
+    '"Invoke gor-mobile-writing-plans skill"'
+  ).replace(
+    /~\/\.config\/superpowers\/worktrees/g,
+    "~/.config/gor-mobile/worktrees"
+  ).replace(/all 5 tasks/g, "all tasks").replace(/docs\/superpowers\/specs\//g, ".gor-mobile/specs/").replace(/docs\/superpowers\/plans\//g, ".gor-mobile/plans/");
+}
+function installSkills(target) {
+  ensureDir(target.skillsDir);
+  if (target.id === "claude") {
+    for (const entry of readdirSync3(target.skillsDir)) {
+      if (entry.startsWith("gor-mobile-")) {
+        rmSync2(join6(target.skillsDir, entry), { recursive: true, force: true });
+      }
+    }
+  }
+  const root = gorMobileRoot();
+  const skillsDir = join6(root, "templates", "skills");
+  const overlaysDir = join6(root, "templates", "overlays");
+  const installed = [];
+  const missingPrefix = [];
+  if (!existsSync6(skillsDir)) return { installed, missingPrefix };
+  for (const name of readdirSync3(skillsDir)) {
+    const srcDir = join6(skillsDir, name);
+    if (!statSync2(srcDir).isDirectory()) continue;
+    const dstDir = join6(target.skillsDir, `gor-mobile-${name}`);
+    if (target.id === "codex") rmSync2(dstDir, { recursive: true, force: true });
+    cpSync2(srcDir, dstDir, { recursive: true });
+    const skillMd = join6(dstDir, "SKILL.md");
+    if (existsSync6(skillMd)) {
+      let body = transformSkillBody(readFileSync3(skillMd, "utf8"));
+      for (const dir of [overlaysDir, join6(overlaysDir, target.id)]) {
+        const overlayPath = join6(dir, `${name}.md`);
+        if (existsSync6(overlayPath)) body += "\n" + readFileSync3(overlayPath, "utf8");
+      }
+      writeFileSync3(skillMd, body);
+      if (!/^name: gor-mobile-/m.test(body)) {
+        missingPrefix.push(skillMd);
+      }
+      if (/using-git-worktrees|finishing-a-development-branch/.test(body)) {
+        console.warn(
+          `[gor-mobile] warning: stale skill reference in ${skillMd}`
+        );
+      }
+    }
+    installed.push(name);
+  }
+  return { installed, missingPrefix };
+}
+function installAgents(target) {
+  ensureDir(target.agentsDir);
+  const srcSub = target.agentFormat === "toml" ? "agents-codex" : "agents";
+  const ext = `.${target.agentFormat}`;
+  const src = join6(gorMobileRoot(), "templates", srcSub);
+  const copied = [];
+  const stale = join6(target.agentsDir, `gor-mobile-code-reviewer-deep${ext}`);
+  if (existsSync6(stale)) rmSync2(stale);
+  if (!existsSync6(src)) return copied;
+  for (const name of readdirSync3(src)) {
+    if (!name.endsWith(ext)) continue;
+    const from = join6(src, name);
+    const to = join6(target.agentsDir, name);
+    copyFileSync(from, to);
+    chmodSync(to, 420);
+    copied.push(name);
+  }
+  return copied;
+}
+var SDD_SCRIPT_NAMES = ["sdd-workspace", "task-brief", "sdd-snapshot", "review-package", "sdd-isolate"];
+function installSddScripts() {
+  const src = join6(gorMobileRoot(), "templates", "skills", "subagent-driven-development", "scripts");
+  if (!existsSync6(src)) return [];
+  const dst = join6(GOR_MOBILE_HOME, "scripts");
+  ensureDir(dst);
+  const copied = [];
+  for (const name of SDD_SCRIPT_NAMES) {
+    const from = join6(src, name);
+    if (!existsSync6(from)) continue;
+    copyFileSync(from, join6(dst, name));
+    chmodSync(join6(dst, name), 493);
+    copied.push(name);
+  }
+  return copied;
+}
+function cleanupLegacyCommands(commandsDir) {
+  if (!existsSync6(commandsDir)) return [];
+  const legacy = [
+    "brainstorm",
+    "plan",
+    "worktree",
+    "implement",
+    "execute",
+    "parallel",
+    "tdd",
+    "review",
+    "verify",
+    "debug",
+    "finishing-branch"
+  ];
+  const removed = [];
+  for (const cmd of legacy) {
+    const file = join6(commandsDir, `${cmd}.md`);
+    if (!existsSync6(file)) continue;
+    const head = readFileSync3(file, "utf8").split("\n").slice(0, 10).join("\n");
+    if (head.includes("Task from user: **$ARGUMENTS**")) {
+      rmSync2(file);
+      removed.push(basename(file));
+    }
+  }
+  return removed;
+}
+function cleanupLegacyAgents() {
+  const removed = [];
+  const advisor = join6(CLAUDE_AGENTS_DIR, "gor-mobile-advisor.md");
+  if (existsSync6(advisor)) {
+    rmSync2(advisor);
+    removed.push(basename(advisor));
+  }
+  const legacyCr = join6(CLAUDE_AGENTS_DIR, "code-reviewer.md");
+  if (existsSync6(legacyCr)) {
+    const head = readFileSync3(legacyCr, "utf8").split("\n").slice(0, 20).join("\n");
+    if (/^name: code-reviewer/m.test(head)) {
+      rmSync2(legacyCr);
+      removed.push(basename(legacyCr));
+    }
+  }
+  return removed;
+}
+
+// src/helpers/codex-project.ts
+var CODEX_EXCLUDES = [
+  "/.agents/skills/gor-mobile-*/",
+  "/.codex/agents/gor-mobile-*.toml",
+  "/.codex/hooks.json",
+  "/.codex/config.toml"
+];
+var marketplaces = ["openai-curated", "openai-api-curated", "openai-curated-remote", "local-superpowers"];
+var begin = "# BEGIN gor-mobile Superpowers";
+var end = "# END gor-mobile Superpowers";
+var read = (file) => existsSync7(file) ? readFileSync4(file, "utf8") : "";
+function pluginTable(text, market) {
+  return text.split(/(?=^[ \t]*\[)/m).find((table) => new RegExp(`^[ \\t]*\\[\\s*plugins\\s*\\.\\s*["']superpowers@${market}["']\\s*\\]`).test(table));
+}
+function hasStandaloneSuperpowers() {
+  return existsSync7(join7(HOME, ".agents", "skills", "superpowers", "using-superpowers", "SKILL.md"));
+}
+async function setupSuperpowers() {
+  const config = read(CODEX_CONFIG_TOML);
+  if (hasStandaloneSuperpowers()) {
+    log.warn("Standalone Superpowers found. Project plugin settings cannot hide standalone skills. Use the plugin for isolation.");
+    return;
+  }
+  if (marketplaces.some((m) => pluginTable(config, m))) {
+    log.info("Keeping existing Codex Superpowers settings.");
+    return;
+  }
+  for (const market of marketplaces.slice(0, 2)) {
+    const result = await execa3(
+      "codex",
+      ["plugin", "add", `superpowers@${market}`],
+      { reject: false, timeout: 6e4 }
+    );
+    if (result.exitCode === 0) {
+      log.ok(`Global Codex plugin installed: superpowers@${market}`);
+      return;
+    }
+  }
+  log.warn("Could not install Superpowers. Install it from the official Codex plugin catalog.");
+}
+function projectConfig(file, disable) {
+  const original = read(file);
+  let text = original;
+  const start = original.search(/^# BEGIN gor-mobile Superpowers\r?$/m);
+  if (start >= 0) {
+    const stop = original.indexOf(end, start);
+    if (stop < 0) throw new Error(`Incomplete gor-mobile block in ${file}`);
+    const managed = original.slice(start + begin.length, stop).trim().split(/\r?\n/);
+    if (managed.some((line, i) => i % 2 === 0 ? !marketplaces.some((m) => line === `[plugins."superpowers@${m}"]`) : line !== "enabled = false")) {
+      throw new Error(`Modified gor-mobile block in ${file}. Preserve custom settings outside the block.`);
+    }
+    text = original.slice(0, start) + original.slice(stop + end.length).replace(/^\r?\n/, "");
+  }
+  text = text.replace(/^(\s*enabled\s*=\s*)false # gor-mobile: was true(.*)$/gm, "$1true$2");
+  if (disable) {
+    const entries = [];
+    for (const market of marketplaces) {
+      const existing = pluginTable(text, market);
+      if (existing) {
+        if (/^\s*enabled\s*=\s*true\b/m.test(existing)) {
+          const updated = existing.replace(/^(\s*enabled\s*=\s*)true\b/m, "$1false # gor-mobile: was true");
+          text = text.replace(existing, () => updated);
+        } else if (!/^\s*enabled\s*=\s*false\b/m.test(existing)) {
+          throw new Error(`Missing enabled flag for superpowers@${market} in ${file}`);
+        }
+        continue;
+      }
+      entries.push(`[plugins."superpowers@${market}"]
+enabled = false`);
+    }
+    if (entries.length) {
+      if (text && !text.endsWith("\n")) text += "\n";
+      text += [begin, ...entries, end, ""].join("\n");
+    }
+  }
+  if (original === text) return;
+  if (!text) rmSync3(file);
+  else {
+    ensureParentDir(file);
+    writeFileSync4(file, text);
+  }
+}
+function projectSuperpowersDisabled(root) {
+  const text = read(join7(root, ".codex", "config.toml"));
+  return marketplaces.every((m) => /^\s*enabled\s*=\s*false\b/m.test(pluginTable(text, m) ?? ""));
+}
+function installProjectCodex(root) {
+  const target = projectCodexSpec(root);
+  if (existsSync7(target.hooksFile)) JSON.parse(read(target.hooksFile));
+  projectConfig(join7(target.home, "config.toml"), true);
+  installSkills(target);
+  installAgents(target);
+  installSessionStartHook(target);
+  installUserPromptSubmitHook(target);
+  installAstIndexGuardHook(target);
+  log.ok("Codex project skills, reviewer and hooks installed. Superpowers plugin disabled locally.");
+  if (hasStandaloneSuperpowers()) {
+    log.warn("Standalone Superpowers is still discoverable. SessionStart instructs Codex to skip it in this project.");
+  }
+  log.info("Trust this project in Codex. Review new or changed commands in /hooks, then start a fresh chat. Check /skills and use /plan for planning.");
+}
+function removeWorkflow(target) {
+  removeSessionStartHook(target);
+  removeUserPromptSubmitHook(target);
+  removeAstIndexGuardHook(target);
+  if (target.instructionsFile && hasManagedSection(target.instructionsFile)) {
+    removeManagedSection(target.instructionsFile);
+  }
+  for (const name of readdirSync4(join7(gorMobileRoot(), "templates", "skills"))) {
+    if (!name.startsWith(".")) rmSync3(join7(target.skillsDir, `gor-mobile-${name}`), { recursive: true, force: true });
+  }
+  for (const name of ["gor-mobile-code-reviewer.toml", "gor-mobile-code-reviewer-deep.toml"]) {
+    rmSync3(join7(target.agentsDir, name), { force: true });
+  }
+}
+function removeLegacyCodexWorkflow() {
+  removeWorkflow(TARGETS.codex);
+}
+function removeProjectCodex(root) {
+  const target = projectCodexSpec(root);
+  removeWorkflow(target);
+  projectConfig(join7(target.home, "config.toml"), false);
+  const settings = JSON.parse(read(target.hooksFile) || "{}");
+  if (Object.keys(settings).length === 1 && settings.hooks && !Object.keys(settings.hooks).length) {
+    rmSync3(target.hooksFile);
+  }
+}
+
 // src/helpers/codex-mcp.ts
-import { existsSync as existsSync6, readFileSync as readFileSync3, writeFileSync as writeFileSync3 } from "fs";
+import { existsSync as existsSync8, readFileSync as readFileSync5, writeFileSync as writeFileSync5 } from "fs";
 var MARKER = `# ${MANAGED_TAG}`;
 var HEADER = `[mcp_servers.${DEV_KNOWLEDGE_MCP_NAME}]`;
 var TABLE_RE = /^\s*\[/;
 var LITERAL_RE = /^\s*http_headers\s*=/;
 var LITERAL_KEY_RE = /^\s*http_headers\s*=\s*\{\s*"X-Goog-Api-Key"\s*=\s*"([^"]*)"\s*\}\s*$/;
 function readConfig() {
-  return existsSync6(CODEX_CONFIG_TOML) ? readFileSync3(CODEX_CONFIG_TOML, "utf8") : "";
+  return existsSync8(CODEX_CONFIG_TOML) ? readFileSync5(CODEX_CONFIG_TOML, "utf8") : "";
 }
 function findTable(lines) {
   const header = lines.findIndex((l) => l.trim().startsWith(HEADER));
   if (header === -1) return null;
-  let end = lines.length;
+  let end2 = lines.length;
   for (let i = header + 1; i < lines.length; i++) {
     if (TABLE_RE.test(lines[i])) {
-      end = i;
+      end2 = i;
       break;
     }
   }
-  return { header, end };
+  return { header, end: end2 };
 }
 function codexMcpState() {
   const absent = { present: false, managed: false, foreign: false, hasLiteralKey: false };
@@ -952,14 +1262,14 @@ function installCodexDevKnowledgeMcp(key, opts = {}) {
     const base = content.replace(/\n*$/, "");
     const sep = base.length ? "\n\n" : "";
     ensureParentDir(CODEX_CONFIG_TOML);
-    writeFileSync3(CODEX_CONFIG_TOML, `${base}${sep}${blockLines(key).join("\n")}
+    writeFileSync5(CODEX_CONFIG_TOML, `${base}${sep}${blockLines(key).join("\n")}
 `);
     return true;
   }
   if (!lines[table.header].includes(MANAGED_TAG) && !opts.force) return false;
   lines.splice(table.header, table.end - table.header, ...blockLines(key));
   ensureParentDir(CODEX_CONFIG_TOML);
-  writeFileSync3(CODEX_CONFIG_TOML, lines.join("\n").replace(/\n*$/, "") + "\n");
+  writeFileSync5(CODEX_CONFIG_TOML, lines.join("\n").replace(/\n*$/, "") + "\n");
   return true;
 }
 function removeCodexDevKnowledgeMcp() {
@@ -970,7 +1280,7 @@ function removeCodexDevKnowledgeMcp() {
   if (!table || !lines[table.header].includes(MANAGED_TAG)) return;
   lines.splice(table.header, table.end - table.header);
   const remaining = lines.join("\n").replace(/\n*$/, "");
-  writeFileSync3(CODEX_CONFIG_TOML, remaining.length > 0 ? remaining + "\n" : "");
+  writeFileSync5(CODEX_CONFIG_TOML, remaining.length > 0 ? remaining + "\n" : "");
 }
 
 // src/helpers/ast-index.ts
@@ -981,8 +1291,8 @@ function astIndexPath() {
 }
 
 // src/helpers/debroid.ts
-import { join as join6 } from "path";
-import { execa as execa3 } from "execa";
+import { join as join8 } from "path";
+import { execa as execa4 } from "execa";
 var DEBROID_REPO_URL = "https://github.com/PatilShreyas/debroid";
 var DEBROID_INSTALL_CMD = "curl -fsSL https://raw.githubusercontent.com/PatilShreyas/debroid/main/install.sh | bash";
 var DEBROID_CONTRACT = [
@@ -1000,14 +1310,14 @@ function debroidPath() {
 }
 async function debroidContract() {
   if (!debroidPath()) return { present: false, missing: [] };
-  const res = await execa3("debroid", ["--help"], { reject: false, timeout: 5e3 });
+  const res = await execa4("debroid", ["--help"], { reject: false, timeout: 5e3 });
   const text = `${res.stdout ?? ""}
 ${res.stderr ?? ""}`;
   const missing = DEBROID_CONTRACT.filter((c) => !text.includes(c));
   return { present: true, missing };
 }
 function debroidSkillSourceDir() {
-  return join6(HOME, ".debroid", "skills", "debroid-cli");
+  return join8(HOME, ".debroid", "skills", "debroid-cli");
 }
 
 // src/ui/confirm-step.ts
@@ -1075,7 +1385,7 @@ function note(body, title) {
 }
 
 // src/helpers/claude-env.ts
-import { existsSync as existsSync7 } from "fs";
+import { existsSync as existsSync9 } from "fs";
 function claudeEnvValue(name) {
   const settings = readJsonSafe(CLAUDE_SETTINGS, {});
   const value = settings.env?.[name];
@@ -1087,7 +1397,7 @@ function setClaudeEnv(name, value) {
   writeJson(CLAUDE_SETTINGS, settings);
 }
 function deleteClaudeEnv(name) {
-  if (!existsSync7(CLAUDE_SETTINGS)) return;
+  if (!existsSync9(CLAUDE_SETTINGS)) return;
   const settings = readJsonSafe(CLAUDE_SETTINGS, {});
   if (!settings.env || !(name in settings.env)) return;
   delete settings.env[name];
@@ -1096,7 +1406,7 @@ function deleteClaudeEnv(name) {
 }
 
 // src/helpers/open-url.ts
-import { execa as execa4 } from "execa";
+import { execa as execa5 } from "execa";
 function openUrl(url) {
   let cmd;
   let args;
@@ -1112,7 +1422,7 @@ function openUrl(url) {
   }
   if (process.platform !== "win32" && !which(cmd)) return false;
   try {
-    const child = execa4(cmd, args, {
+    const child = execa5(cmd, args, {
       detached: true,
       stdio: "ignore",
       reject: false
@@ -1208,179 +1518,13 @@ async function offerDevKnowledgeLinks() {
   }
 }
 
-// src/helpers/install-assets.ts
-import {
-  cpSync as cpSync2,
-  chmodSync,
-  copyFileSync,
-  existsSync as existsSync8,
-  readdirSync as readdirSync3,
-  readFileSync as readFileSync4,
-  rmSync as rmSync2,
-  statSync as statSync2,
-  writeFileSync as writeFileSync4
-} from "fs";
-import { basename, join as join7 } from "path";
-function copyHookTemplates() {
-  ensureDir(GOR_MOBILE_TEMPLATES_DIR);
-  const scripts = [
-    "session-start-hook.sh",
-    "user-prompt-submit-hook.sh",
-    "ast-index-guard-hook.sh",
-    "statusline-command.sh",
-    "statusline-cat.sh"
-  ];
-  for (const name of scripts) {
-    const src = join7(gorMobileRoot(), "templates", name);
-    const dst = join7(GOR_MOBILE_TEMPLATES_DIR, name);
-    copyFileSync(src, dst);
-    chmodSync(dst, 493);
-  }
-  const snippet = "claude-md-snippet.md";
-  copyFileSync(join7(gorMobileRoot(), "templates", snippet), join7(GOR_MOBILE_TEMPLATES_DIR, snippet));
-  for (const stale of ["session-start-snippet.md", "detect-mobile-context.sh"]) {
-    const p = join7(GOR_MOBILE_TEMPLATES_DIR, stale);
-    if (existsSync8(p)) rmSync2(p);
-  }
-}
-function transformSkillBody(content) {
-  return content.replace(/superpowers:/g, "gor-mobile-").replace(/^name: /gm, "name: gor-mobile-").replace(
-    /"Invoke brainstorming skill"/g,
-    '"Invoke gor-mobile-brainstorming skill"'
-  ).replace(
-    /"Invoke writing-plans skill"/g,
-    '"Invoke gor-mobile-writing-plans skill"'
-  ).replace(
-    /~\/\.config\/superpowers\/worktrees/g,
-    "~/.config/gor-mobile/worktrees"
-  ).replace(/all 5 tasks/g, "all tasks").replace(/docs\/superpowers\/specs\//g, ".gor-mobile/specs/").replace(/docs\/superpowers\/plans\//g, ".gor-mobile/plans/");
-}
-function installSkills(target) {
-  ensureDir(target.skillsDir);
-  for (const entry of readdirSync3(target.skillsDir)) {
-    if (entry.startsWith("gor-mobile-")) {
-      rmSync2(join7(target.skillsDir, entry), { recursive: true, force: true });
-    }
-  }
-  const root = gorMobileRoot();
-  const skillsDir = join7(root, "templates", "skills");
-  const overlaysDir = join7(root, "templates", "overlays");
-  const installed = [];
-  const missingPrefix = [];
-  if (!existsSync8(skillsDir)) return { installed, missingPrefix };
-  for (const name of readdirSync3(skillsDir)) {
-    const srcDir = join7(skillsDir, name);
-    if (!statSync2(srcDir).isDirectory()) continue;
-    const dstDir = join7(target.skillsDir, `gor-mobile-${name}`);
-    cpSync2(srcDir, dstDir, { recursive: true });
-    const skillMd = join7(dstDir, "SKILL.md");
-    if (existsSync8(skillMd)) {
-      let body = transformSkillBody(readFileSync4(skillMd, "utf8"));
-      const overlayPath = join7(overlaysDir, `${name}.md`);
-      if (existsSync8(overlayPath)) {
-        body += "\n" + readFileSync4(overlayPath, "utf8");
-      }
-      writeFileSync4(skillMd, body);
-      if (!/^name: gor-mobile-/m.test(body)) {
-        missingPrefix.push(skillMd);
-      }
-      if (/using-git-worktrees|finishing-a-development-branch/.test(body)) {
-        console.warn(
-          `[gor-mobile] warning: stale skill reference in ${skillMd}`
-        );
-      }
-    }
-    installed.push(name);
-  }
-  return { installed, missingPrefix };
-}
-function installAgents(target) {
-  ensureDir(target.agentsDir);
-  const srcSub = target.agentFormat === "toml" ? "agents-codex" : "agents";
-  const ext = `.${target.agentFormat}`;
-  const src = join7(gorMobileRoot(), "templates", srcSub);
-  const copied = [];
-  const stale = join7(target.agentsDir, `gor-mobile-code-reviewer-deep${ext}`);
-  if (existsSync8(stale)) rmSync2(stale);
-  if (!existsSync8(src)) return copied;
-  for (const name of readdirSync3(src)) {
-    if (!name.endsWith(ext)) continue;
-    const from = join7(src, name);
-    const to = join7(target.agentsDir, name);
-    copyFileSync(from, to);
-    chmodSync(to, 420);
-    copied.push(name);
-  }
-  return copied;
-}
-var SDD_SCRIPT_NAMES = ["sdd-workspace", "task-brief", "sdd-snapshot", "review-package", "sdd-isolate"];
-function installSddScripts() {
-  const src = join7(gorMobileRoot(), "templates", "skills", "subagent-driven-development", "scripts");
-  if (!existsSync8(src)) return [];
-  const dst = join7(GOR_MOBILE_HOME, "scripts");
-  ensureDir(dst);
-  const copied = [];
-  for (const name of SDD_SCRIPT_NAMES) {
-    const from = join7(src, name);
-    if (!existsSync8(from)) continue;
-    copyFileSync(from, join7(dst, name));
-    chmodSync(join7(dst, name), 493);
-    copied.push(name);
-  }
-  return copied;
-}
-function cleanupLegacyCommands(commandsDir) {
-  if (!existsSync8(commandsDir)) return [];
-  const legacy = [
-    "brainstorm",
-    "plan",
-    "worktree",
-    "implement",
-    "execute",
-    "parallel",
-    "tdd",
-    "review",
-    "verify",
-    "debug",
-    "finishing-branch"
-  ];
-  const removed = [];
-  for (const cmd of legacy) {
-    const file = join7(commandsDir, `${cmd}.md`);
-    if (!existsSync8(file)) continue;
-    const head = readFileSync4(file, "utf8").split("\n").slice(0, 10).join("\n");
-    if (head.includes("Task from user: **$ARGUMENTS**")) {
-      rmSync2(file);
-      removed.push(basename(file));
-    }
-  }
-  return removed;
-}
-function cleanupLegacyAgents() {
-  const removed = [];
-  const advisor = join7(CLAUDE_AGENTS_DIR, "gor-mobile-advisor.md");
-  if (existsSync8(advisor)) {
-    rmSync2(advisor);
-    removed.push(basename(advisor));
-  }
-  const legacyCr = join7(CLAUDE_AGENTS_DIR, "code-reviewer.md");
-  if (existsSync8(legacyCr)) {
-    const head = readFileSync4(legacyCr, "utf8").split("\n").slice(0, 20).join("\n");
-    if (/^name: code-reviewer/m.test(head)) {
-      rmSync2(legacyCr);
-      removed.push(basename(legacyCr));
-    }
-  }
-  return removed;
-}
-
 // src/helpers/legacy.ts
-import { existsSync as existsSync9, readdirSync as readdirSync4 } from "fs";
+import { existsSync as existsSync10, readdirSync as readdirSync5 } from "fs";
 import pc3 from "picocolors";
 function legacyClaudeFootprint() {
   const findings = [];
-  if (existsSync9(CLAUDE_SKILLS_DIR)) {
-    const skills = readdirSync4(CLAUDE_SKILLS_DIR).filter(
+  if (existsSync10(CLAUDE_SKILLS_DIR)) {
+    const skills = readdirSync5(CLAUDE_SKILLS_DIR).filter(
       (e) => e.startsWith("gor-mobile-")
     );
     if (skills.length > 0) {
@@ -1390,8 +1534,8 @@ function legacyClaudeFootprint() {
       });
     }
   }
-  if (existsSync9(CLAUDE_AGENTS_DIR)) {
-    const agents = readdirSync4(CLAUDE_AGENTS_DIR).filter(
+  if (existsSync10(CLAUDE_AGENTS_DIR)) {
+    const agents = readdirSync5(CLAUDE_AGENTS_DIR).filter(
       (e) => e.startsWith("gor-mobile-") && e.endsWith(".md")
     );
     if (agents.length > 0) {
@@ -1440,14 +1584,14 @@ function legacyGate(opts) {
 }
 
 // src/helpers/rules-pack.ts
-import { existsSync as existsSync10, cpSync as cpSync3, rmSync as rmSync3 } from "fs";
-import { join as join8 } from "path";
-import { execa as execa5 } from "execa";
+import { existsSync as existsSync11, cpSync as cpSync3, rmSync as rmSync4 } from "fs";
+import { join as join9 } from "path";
+import { execa as execa6 } from "execa";
 function manifestPath() {
-  return join8(GOR_MOBILE_RULES_DIR, "manifest.json");
+  return join9(GOR_MOBILE_RULES_DIR, "manifest.json");
 }
 function readManifest() {
-  if (!existsSync10(manifestPath())) return null;
+  if (!existsSync11(manifestPath())) return null;
   try {
     return readJsonSafe(manifestPath(), {});
   } catch {
@@ -1468,17 +1612,17 @@ function saveConfig(source, ref = DEFAULT_RULES_REF) {
   });
 }
 async function cloneOrPull(url, ref = DEFAULT_RULES_REF) {
-  if (existsSync10(join8(GOR_MOBILE_RULES_DIR, ".git"))) {
-    await execa5("git", ["-C", GOR_MOBILE_RULES_DIR, "pull", "--ff-only"], {
+  if (existsSync11(join9(GOR_MOBILE_RULES_DIR, ".git"))) {
+    await execa6("git", ["-C", GOR_MOBILE_RULES_DIR, "pull", "--ff-only"], {
       reject: false
     });
     return;
   }
-  if (existsSync10(GOR_MOBILE_RULES_DIR)) {
-    rmSync3(GOR_MOBILE_RULES_DIR, { recursive: true, force: true });
+  if (existsSync11(GOR_MOBILE_RULES_DIR)) {
+    rmSync4(GOR_MOBILE_RULES_DIR, { recursive: true, force: true });
   }
-  ensureDir(join8(GOR_MOBILE_RULES_DIR, ".."));
-  await execa5("git", [
+  ensureDir(join9(GOR_MOBILE_RULES_DIR, ".."));
+  await execa6("git", [
     "clone",
     "--depth",
     "1",
@@ -1489,33 +1633,33 @@ async function cloneOrPull(url, ref = DEFAULT_RULES_REF) {
   ]);
 }
 function copyFromLocal(source) {
-  if (existsSync10(GOR_MOBILE_RULES_DIR)) {
-    rmSync3(GOR_MOBILE_RULES_DIR, { recursive: true, force: true });
+  if (existsSync11(GOR_MOBILE_RULES_DIR)) {
+    rmSync4(GOR_MOBILE_RULES_DIR, { recursive: true, force: true });
   }
   cpSync3(source, GOR_MOBILE_RULES_DIR, { recursive: true });
 }
 function fallbackToBundled(bundledRoot) {
-  if (existsSync10(GOR_MOBILE_RULES_DIR)) {
-    rmSync3(GOR_MOBILE_RULES_DIR, { recursive: true, force: true });
+  if (existsSync11(GOR_MOBILE_RULES_DIR)) {
+    rmSync4(GOR_MOBILE_RULES_DIR, { recursive: true, force: true });
   }
   cpSync3(bundledRoot, GOR_MOBILE_RULES_DIR, { recursive: true });
 }
 async function pullCurrent() {
-  if (!existsSync10(join8(GOR_MOBILE_RULES_DIR, ".git"))) {
+  if (!existsSync11(join9(GOR_MOBILE_RULES_DIR, ".git"))) {
     throw new Error("Current pack is not a git checkout \u2014 cannot pull");
   }
-  await execa5("git", ["-C", GOR_MOBILE_RULES_DIR, "pull", "--ff-only"], {
+  await execa6("git", ["-C", GOR_MOBILE_RULES_DIR, "pull", "--ff-only"], {
     stdio: "inherit"
   });
 }
 async function diffAgainstUpstream() {
-  if (!existsSync10(join8(GOR_MOBILE_RULES_DIR, ".git"))) {
+  if (!existsSync11(join9(GOR_MOBILE_RULES_DIR, ".git"))) {
     throw new Error("Current pack is not a git checkout");
   }
-  await execa5("git", ["-C", GOR_MOBILE_RULES_DIR, "fetch", "origin"], {
+  await execa6("git", ["-C", GOR_MOBILE_RULES_DIR, "fetch", "origin"], {
     reject: false
   });
-  const { stdout } = await execa5(
+  const { stdout } = await execa6(
     "git",
     ["-C", GOR_MOBILE_RULES_DIR, "diff", "HEAD", "origin/HEAD", "--stat"],
     { reject: false }
@@ -1533,7 +1677,7 @@ function validateManifest() {
   if (!m.stack) errors.push("manifest.stack missing");
   if (m.sections) {
     for (const rel of Object.values(m.sections)) {
-      if (!existsSync10(join8(GOR_MOBILE_RULES_DIR, rel))) {
+      if (!existsSync11(join9(GOR_MOBILE_RULES_DIR, rel))) {
         errors.push(`missing rule file: ${rel}`);
       }
     }
@@ -1541,14 +1685,14 @@ function validateManifest() {
   return { ok: errors.length === 0, errors, manifest: m };
 }
 async function gitBranchAndRev() {
-  if (!existsSync10(join8(GOR_MOBILE_RULES_DIR, ".git"))) return {};
-  const branch = await execa5("git", ["-C", GOR_MOBILE_RULES_DIR, "rev-parse", "--abbrev-ref", "HEAD"], { reject: false });
-  const rev = await execa5("git", ["-C", GOR_MOBILE_RULES_DIR, "rev-parse", "--short", "HEAD"], { reject: false });
+  if (!existsSync11(join9(GOR_MOBILE_RULES_DIR, ".git"))) return {};
+  const branch = await execa6("git", ["-C", GOR_MOBILE_RULES_DIR, "rev-parse", "--abbrev-ref", "HEAD"], { reject: false });
+  const rev = await execa6("git", ["-C", GOR_MOBILE_RULES_DIR, "rev-parse", "--short", "HEAD"], { reject: false });
   return { branch: branch.stdout.trim(), rev: rev.stdout.trim() };
 }
 
 // src/helpers/settings-statusline.ts
-import { existsSync as existsSync11 } from "fs";
+import { existsSync as existsSync12 } from "fs";
 var SCRIPT_FILE = {
   command: "statusline-command.sh",
   cat: "statusline-cat.sh"
@@ -1586,7 +1730,7 @@ function installStatusLine(variant, opts = {}) {
   return true;
 }
 function removeStatusLine() {
-  if (!existsSync11(CLAUDE_SETTINGS)) return;
+  if (!existsSync12(CLAUDE_SETTINGS)) return;
   const settings = readJsonSafe(CLAUDE_SETTINGS, {});
   if (isManaged(settings.statusLine)) {
     delete settings.statusLine;
@@ -1595,7 +1739,7 @@ function removeStatusLine() {
 }
 
 // src/helpers/codex-statusline.ts
-import { existsSync as existsSync12, readFileSync as readFileSync5, writeFileSync as writeFileSync5 } from "fs";
+import { existsSync as existsSync13, readFileSync as readFileSync6, writeFileSync as writeFileSync6 } from "fs";
 var CODEX_STATUS_LINE_ITEMS = [
   "model-with-reasoning",
   "context-used",
@@ -1614,19 +1758,19 @@ function statusLineLine() {
 }
 var COLORS_LINE = `status_line_use_colors = true ${MARKER2}`;
 function readConfig3() {
-  return existsSync12(CODEX_CONFIG_TOML) ? readFileSync5(CODEX_CONFIG_TOML, "utf8") : "";
+  return existsSync13(CODEX_CONFIG_TOML) ? readFileSync6(CODEX_CONFIG_TOML, "utf8") : "";
 }
 function findTuiBody(lines) {
   const header = lines.findIndex((l) => TUI_HEADER_RE.test(l));
   if (header === -1) return null;
-  let end = lines.length;
+  let end2 = lines.length;
   for (let i = header + 1; i < lines.length; i++) {
     if (TABLE_RE2.test(lines[i])) {
-      end = i;
+      end2 = i;
       break;
     }
   }
-  return { header, end };
+  return { header, end: end2 };
 }
 function codexStatusLineState() {
   const content = readConfig3();
@@ -1655,7 +1799,7 @@ ${sl}
 ${COLORS_LINE}
 `;
     ensureParentDir(CODEX_CONFIG_TOML);
-    writeFileSync5(CODEX_CONFIG_TOML, next);
+    writeFileSync6(CODEX_CONFIG_TOML, next);
     return true;
   }
   let slIdx = -1;
@@ -1681,7 +1825,7 @@ ${COLORS_LINE}
   if (!(colorsForeign && !opts.force)) insert.push(COLORS_LINE);
   lines.splice(lastBareKey + 1, 0, ...insert);
   ensureParentDir(CODEX_CONFIG_TOML);
-  writeFileSync5(CODEX_CONFIG_TOML, lines.join("\n"));
+  writeFileSync6(CODEX_CONFIG_TOML, lines.join("\n"));
   return true;
 }
 function removeCodexStatusLine() {
@@ -1697,17 +1841,17 @@ function removeCodexStatusLine() {
     if (isOurs) continue;
     kept.push(lines[i]);
   }
-  writeFileSync5(CODEX_CONFIG_TOML, kept.join("\n"));
+  writeFileSync6(CODEX_CONFIG_TOML, kept.join("\n"));
 }
 
 // src/ui/banner.ts
-import { existsSync as existsSync13, readFileSync as readFileSync6 } from "fs";
-import { join as join9 } from "path";
+import { existsSync as existsSync14, readFileSync as readFileSync7 } from "fs";
+import { join as join10 } from "path";
 import pc4 from "picocolors";
 function renderBanner() {
-  const path = join9(gorMobileRoot(), "templates", "banner.txt");
-  if (existsSync13(path)) {
-    const raw = readFileSync6(path, "utf8");
+  const path = join10(gorMobileRoot(), "templates", "banner.txt");
+  if (existsSync14(path)) {
+    const raw = readFileSync7(path, "utf8");
     const trimmed = raw.replace(/\n+$/, "");
     const colored = trimmed.split("\n").map((line) => pc4.magenta(line)).join("\n");
     console.log("");
@@ -1779,7 +1923,7 @@ var CLASSIC_PREVIEW = [
 var CAT_PREVIEW = [
   "                          /\\_/\\",
   "                         ( o.o )",
-  "Sonnet 4.6 (200k) \u25AC\u25AC\u25AC\u25AC\u25AC\u25AC\u25AC\u25AC\u25AC\u25AC\u25AC\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500  42%",
+  "Model name (200k) \u25AC\u25AC\u25AC\u25AC\u25AC\u25AC\u25AC\u25AC\u25AC\u25AC\u25AC\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500  42%",
   "5h \u25AC\u2500\u2500\u2500\u2500\u2500\u2500 18% 14:30 \u25BD off-peak  |  7d \u25AC\u25AC\u25AC\u25AC\u2500\u2500\u2500 61% Jun 04  |  \u23F1 session 1h12m",
   "(face shifts ^.^ \u2192 o.o \u2192 >.< \u2192 @.@ \u2192 x_x as context fills)"
 ].join("\n");
@@ -1833,7 +1977,8 @@ async function stepDeps() {
   const required = [
     ["git", which("git")],
     ["curl", which("curl")],
-    ["node", which("node")]
+    ["node", which("node")],
+    ["jq", which("jq")]
   ];
   const missing = [];
   let i = 0;
@@ -1847,9 +1992,6 @@ async function stepDeps() {
   }
   if (missing.length > 0) {
     throw new Error(`Install missing deps first: ${missing.join(", ")}`);
-  }
-  if (!which("jq")) {
-    log.warn("jq not found \u2014 status line and the ast-index guard hook need it (brew install jq)");
   }
 }
 async function stepAndroidBinary(ctx) {
@@ -1958,7 +2100,7 @@ async function stepDebroid(ctx) {
   if (ctx.opts.yes || !isTuiOn()) return;
   const doInstall = await confirmStep("Install debroid now (runs the official install script)?", false);
   if (!doInstall) return;
-  const res = await execa6("bash", ["-c", DEBROID_INSTALL_CMD], { reject: false, stdio: "inherit" });
+  const res = await execa7("bash", ["-c", DEBROID_INSTALL_CMD], { reject: false, stdio: "inherit" });
   if (res.exitCode === 0 && debroidPath()) progressItem(1, 1, "debroid CLI", "ok", debroidPath() ?? "installed");
   else log.warn("debroid install did not complete \u2014 install manually and re-run 'gor-mobile doctor'");
 }
@@ -1977,9 +2119,9 @@ async function stepRules(ctx) {
     progressItem(3, 3, "hook scripts \u2192 ~/.gor-mobile/templates", "skip", "dry-run");
     return;
   }
-  const alreadyCloned = existsSync14(join10(GOR_MOBILE_RULES_DIR, ".git"));
+  const alreadyCloned = existsSync15(join11(GOR_MOBILE_RULES_DIR, ".git"));
   if (alreadyCloned) {
-    await execa6("git", ["-C", GOR_MOBILE_RULES_DIR, "pull", "--ff-only"], { reject: false });
+    await execa7("git", ["-C", GOR_MOBILE_RULES_DIR, "pull", "--ff-only"], { reject: false });
     ctx.rulesVersion = readManifest()?.version ?? "?";
     progressItem(1, 3, "pull existing pack", "ok", `v${ctx.rulesVersion} @ ${GOR_MOBILE_RULES_DIR}`);
   } else {
@@ -1989,7 +2131,7 @@ async function stepRules(ctx) {
       progressItem(1, 3, "clone rules pack", "ok", `v${ctx.rulesVersion} from ${ctx.rulesUrl}`);
     } catch (err) {
       log.warn(`git clone failed: ${err.message}`);
-      fallbackToBundled(join10(gorMobileRoot(), "rules-default"));
+      fallbackToBundled(join11(gorMobileRoot(), "rules-default"));
       ctx.rulesVersion = readManifest()?.version ?? "bundled";
       progressItem(1, 3, "clone rules pack", "warn", `fallback to bundled v${ctx.rulesVersion}`);
     }
@@ -2050,33 +2192,13 @@ async function stepDocSources(ctx) {
 }
 async function stepCodex(ctx) {
   if (!ctx.installCodex) return;
-  const target = TARGETS.codex;
-  sectionHeader(7, 7, "Codex integration (user-level)");
+  sectionHeader(7, 7, "Codex machine settings");
   if (ctx.opts.dryRun) {
-    dryLog(`merge SessionStart + UserPromptSubmit + PreToolUse \u2192 ${target.hooksFile}`);
-    dryLog(`install skills \u2192 ${target.skillsDir}`);
-    dryLog(`install agents (${target.agentFormat}) \u2192 ${target.agentsDir}`);
-    dryLog(`write managed section \u2192 ${target.instructionsFile}`);
-    dryLog("android init (stock android-cli skill)");
-    dryLog("status line: tui.status_line in config.toml");
+    dryLog("remove legacy global gor-mobile workflow, install global Superpowers and offer status line");
     return;
   }
-  installSessionStartHook(target);
-  installUserPromptSubmitHook(target);
-  installAstIndexGuardHook(target);
-  log.ok(`Hooks merged \u2192 ${target.hooksFile}`);
-  const skills = installSkills(target);
-  log.ok(`${skills.installed.length} gor-mobile-* skills \u2192 ${target.skillsDir}`);
-  const agents = installAgents(target);
-  log.ok(`${agents.length} review agents \u2192 ${target.agentsDir}`);
-  writeManagedSection(target.instructionsFile, join10(gorMobileRoot(), "templates", target.instructionsSnippet));
-  log.ok(`Managed section \u2192 ${target.instructionsFile}`);
-  const androidRes = await runAndroidInit(target);
-  if (androidRes.ran && androidRes.skillInstalled) {
-    log.ok(`android-cli skill \u2192 ${target.skillsDir}/android-cli/`);
-  } else if (!androidRes.ran) {
-    log.warn("android CLI not on PATH \u2014 skipped android init");
-  }
+  await setupSuperpowers();
+  removeLegacyCodexWorkflow();
   if (!ctx.opts.yes && isTuiOn()) {
     const st = codexStatusLineState();
     if (st.foreign) {
@@ -2091,8 +2213,8 @@ async function stepCodex(ctx) {
   }
 }
 function templateSkillCount() {
-  const src = join10(gorMobileRoot(), "templates", "skills");
-  return existsSync14(src) ? readdirSync5(src).filter((n) => !n.startsWith(".")).length : 0;
+  const src = join11(gorMobileRoot(), "templates", "skills");
+  return existsSync15(src) ? readdirSync6(src).filter((n) => !n.startsWith(".")).length : 0;
 }
 async function cmdSetup(opts = {}) {
   if (opts.noTui || opts.tui === false) forceNoTui();
@@ -2106,7 +2228,7 @@ async function cmdSetup(opts = {}) {
     "Clone the rules pack + hook scripts into ~/.gor-mobile/.",
     "Optionally install a Claude status line.",
     "Connect Google's Developer Knowledge MCP docs source.",
-    "Install the Codex workflow (user-level) if Codex is present."
+    "Set up global Superpowers for Codex. Gor Mobile is project-only."
   ]) {
     console.log(`    ${pc7.dim("\u2022")} ${b}`);
   }
@@ -2143,8 +2265,8 @@ async function cmdSetup(opts = {}) {
 }
 
 // src/commands/init.ts
-import { cpSync as cpSync4, existsSync as existsSync19 } from "fs";
-import { join as join15 } from "path";
+import { cpSync as cpSync4, existsSync as existsSync20 } from "fs";
+import { join as join16 } from "path";
 import pc8 from "picocolors";
 import { cancel as cancel4, isCancel as isCancel4, select as select2 } from "@clack/prompts";
 
@@ -2189,10 +2311,10 @@ function removeEnabledPlugins(file, keys) {
 }
 
 // src/helpers/mcp-register.ts
-import { existsSync as existsSync15, readFileSync as readFileSync7, realpathSync, rmSync as rmSync4 } from "fs";
-import { join as join11 } from "path";
+import { existsSync as existsSync16, readFileSync as readFileSync8, realpathSync, rmSync as rmSync5 } from "fs";
+import { join as join12 } from "path";
 function unregisterManaged() {
-  if (!existsSync15(CLAUDE_MCP)) return;
+  if (!existsSync16(CLAUDE_MCP)) return;
   const cfg = readJsonSafe(CLAUDE_MCP, {});
   if (!cfg.mcpServers) return;
   const filtered = {};
@@ -2223,9 +2345,9 @@ function devKnowledgeEntry() {
   };
 }
 function readObjectJson(path) {
-  if (!existsSync15(path)) return { malformed: false, config: {} };
+  if (!existsSync16(path)) return { malformed: false, config: {} };
   try {
-    const parsed = JSON.parse(readFileSync7(path, "utf8"));
+    const parsed = JSON.parse(readFileSync8(path, "utf8"));
     if (parsed === null || typeof parsed !== "object" || Array.isArray(parsed)) {
       return { malformed: true, config: null };
     }
@@ -2235,9 +2357,9 @@ function readObjectJson(path) {
   }
 }
 function registerLocalMcp(root, owned = []) {
-  const read = readObjectJson(CLAUDE_JSON);
-  if (read.malformed) return { written: false, path: CLAUDE_JSON, malformed: true };
-  const cfg = read.config;
+  const read2 = readObjectJson(CLAUDE_JSON);
+  if (read2.malformed) return { written: false, path: CLAUDE_JSON, malformed: true };
+  const cfg = read2.config;
   const projects = cfg.projects ?? {};
   const key = projectKey(root);
   const entry = projects[key] ?? {};
@@ -2253,10 +2375,10 @@ function registerLocalMcp(root, owned = []) {
   return { written: true, path: CLAUDE_JSON };
 }
 function unregisterLocalMcp(root, names) {
-  if (!existsSync15(CLAUDE_JSON)) return { written: false, path: CLAUDE_JSON };
-  const read = readObjectJson(CLAUDE_JSON);
-  if (read.malformed) return { written: false, path: CLAUDE_JSON, malformed: true };
-  const cfg = read.config;
+  if (!existsSync16(CLAUDE_JSON)) return { written: false, path: CLAUDE_JSON };
+  const read2 = readObjectJson(CLAUDE_JSON);
+  if (read2.malformed) return { written: false, path: CLAUDE_JSON, malformed: true };
+  const cfg = read2.config;
   const servers = cfg.projects?.[projectKey(root)]?.mcpServers;
   if (!servers) return { written: false, path: CLAUDE_JSON };
   let touched = false;
@@ -2271,10 +2393,10 @@ function unregisterLocalMcp(root, names) {
   return { written: true, path: CLAUDE_JSON };
 }
 function localMcpState(root, owned = []) {
-  const read = readObjectJson(CLAUDE_JSON);
-  if (read.malformed) return { present: false, owned: false, malformed: true };
+  const read2 = readObjectJson(CLAUDE_JSON);
+  if (read2.malformed) return { present: false, owned: false, malformed: true };
   const present = Boolean(
-    read.config.projects?.[projectKey(root)]?.mcpServers?.[DEV_KNOWLEDGE_MCP_NAME]
+    read2.config.projects?.[projectKey(root)]?.mcpServers?.[DEV_KNOWLEDGE_MCP_NAME]
   );
   return {
     present,
@@ -2283,24 +2405,24 @@ function localMcpState(root, owned = []) {
   };
 }
 function legacyProjectMcpServers(root) {
-  const read = readObjectJson(join11(root, LEGACY_PROJECT_MCP_FILE));
-  if (read.malformed) return [];
-  return Object.keys(read.config.mcpServers ?? {});
+  const read2 = readObjectJson(join12(root, LEGACY_PROJECT_MCP_FILE));
+  if (read2.malformed) return [];
+  return Object.keys(read2.config.mcpServers ?? {});
 }
 function cleanLegacyProjectMcp(root, names) {
-  const path = join11(root, LEGACY_PROJECT_MCP_FILE);
+  const path = join12(root, LEGACY_PROJECT_MCP_FILE);
   const base = { path, removed: [], fileDeleted: false, malformed: false };
-  if (!existsSync15(path)) return base;
-  const read = readObjectJson(path);
-  if (read.malformed) return { ...base, malformed: true };
-  const cfg = read.config;
+  if (!existsSync16(path)) return base;
+  const read2 = readObjectJson(path);
+  if (read2.malformed) return { ...base, malformed: true };
+  const cfg = read2.config;
   const servers = cfg.mcpServers ?? {};
   const removed = names.filter((n) => n in servers);
   if (removed.length === 0) return base;
   for (const name of removed) delete servers[name];
   const nothingLeft = Object.keys(servers).length === 0 && Object.keys(cfg).filter((k) => k !== "mcpServers").length === 0;
   if (nothingLeft) {
-    rmSync4(path, { force: true });
+    rmSync5(path, { force: true });
     return { ...base, removed, fileDeleted: true };
   }
   cfg.mcpServers = servers;
@@ -2321,23 +2443,23 @@ function removeApprovedMcpServers(hooksFile, names) {
 // src/helpers/project.ts
 import {
   appendFileSync,
-  existsSync as existsSync16,
-  readdirSync as readdirSync6,
-  readFileSync as readFileSync8,
-  rmSync as rmSync5,
+  existsSync as existsSync17,
+  readdirSync as readdirSync7,
+  readFileSync as readFileSync9,
+  rmSync as rmSync6,
   statSync as statSync3,
-  writeFileSync as writeFileSync6
+  writeFileSync as writeFileSync7
 } from "fs";
-import { dirname as dirname4, join as join12 } from "path";
-import { execa as execa7 } from "execa";
+import { dirname as dirname4, join as join13 } from "path";
+import { execa as execa8 } from "execa";
 function projectMarkerPath(root) {
-  return join12(root, PROJECT_STATE_DIR, PROJECT_MARKER_FILE);
+  return join13(root, PROJECT_STATE_DIR, PROJECT_MARKER_FILE);
 }
 function legacyProjectMarkerPath(root) {
-  return join12(root, LEGACY_PROJECT_MARKER_NAME);
+  return join13(root, LEGACY_PROJECT_MARKER_NAME);
 }
 function hasProjectMarker(root) {
-  return existsSync16(projectMarkerPath(root)) || existsSync16(legacyProjectMarkerPath(root));
+  return existsSync17(projectMarkerPath(root)) || existsSync17(legacyProjectMarkerPath(root));
 }
 function findProjectRoot(from = process.cwd()) {
   let dir = from;
@@ -2351,7 +2473,7 @@ function findProjectRoot(from = process.cwd()) {
 }
 function readProjectMarker(root) {
   const current = projectMarkerPath(root);
-  const path = existsSync16(current) ? current : legacyProjectMarkerPath(root);
+  const path = existsSync17(current) ? current : legacyProjectMarkerPath(root);
   return readJsonSafe(path, {});
 }
 function writeProjectMarker(root, marker) {
@@ -2359,11 +2481,11 @@ function writeProjectMarker(root, marker) {
 }
 function migrateProjectMarker(root) {
   const legacy = legacyProjectMarkerPath(root);
-  if (!existsSync16(legacy)) return false;
-  if (!existsSync16(projectMarkerPath(root))) {
+  if (!existsSync17(legacy)) return false;
+  if (!existsSync17(projectMarkerPath(root))) {
     writeJson(projectMarkerPath(root), readJsonSafe(legacy, {}));
   }
-  rmSync5(legacy, { force: true });
+  rmSync6(legacy, { force: true });
   return true;
 }
 function detectPlatform(root) {
@@ -2374,9 +2496,9 @@ function detectPlatform(root) {
     "settings.gradle.kts",
     "gradlew"
   ];
-  if (androidMarkers.some((m) => existsSync16(join12(root, m)))) return "android";
+  if (androidMarkers.some((m) => existsSync17(join13(root, m)))) return "android";
   try {
-    const entries = readdirSync6(root);
+    const entries = readdirSync7(root);
     if (entries.some((e) => e.endsWith(".xcodeproj") || e.endsWith(".xcworkspace")) || entries.includes("Podfile") || entries.includes("Package.swift")) {
       return "ios";
     }
@@ -2389,6 +2511,8 @@ var NEUTRAL_ENTRIES = /* @__PURE__ */ new Set([
   ".gitignore",
   ".DS_Store",
   ".claude",
+  ".agents",
+  ".codex",
   ".idea",
   PROJECT_STATE_DIR,
   LEGACY_PROJECT_MARKER_NAME,
@@ -2407,7 +2531,7 @@ function classifyDir(root) {
   if (detectPlatform(root)) return { shape: "platform", evidence: [] };
   let entries;
   try {
-    entries = readdirSync6(root);
+    entries = readdirSync7(root);
   } catch {
     return { shape: "empty", evidence: [] };
   }
@@ -2424,21 +2548,21 @@ function classifyDir(root) {
 function findGitRoot(from) {
   let dir = from;
   while (true) {
-    if (existsSync16(join12(dir, ".git"))) return dir;
+    if (existsSync17(join13(dir, ".git"))) return dir;
     const parent = dirname4(dir);
     if (parent === dir) return null;
     dir = parent;
   }
 }
 async function gitInit(root) {
-  const res = await execa7("git", ["init"], { cwd: root, reject: false });
+  const res = await execa8("git", ["init"], { cwd: root, reject: false });
   return res.exitCode === 0;
 }
 async function gitInfoExcludePath(root) {
-  let gitDir = join12(root, ".git");
-  if (!existsSync16(gitDir)) return null;
+  let gitDir = join13(root, ".git");
+  if (!existsSync17(gitDir)) return null;
   if (!statSync3(gitDir).isDirectory()) {
-    const res = await execa7(
+    const res = await execa8(
       "git",
       ["-C", root, "rev-parse", "--path-format=absolute", "--git-common-dir"],
       { reject: false }
@@ -2446,13 +2570,13 @@ async function gitInfoExcludePath(root) {
     if (res.exitCode !== 0) return null;
     gitDir = res.stdout.trim();
   }
-  return join12(gitDir, "info", "exclude");
+  return join13(gitDir, "info", "exclude");
 }
 async function ensureLocalExclude(root, entries) {
   const file = await gitInfoExcludePath(root);
   if (!file) return null;
   ensureParentDir(file);
-  const current = existsSync16(file) ? readFileSync8(file, "utf8") : "";
+  const current = existsSync17(file) ? readFileSync9(file, "utf8") : "";
   const lines = new Set(current.split("\n").map((l) => l.trim()));
   const added = entries.filter((e) => !lines.has(e));
   if (added.length > 0) {
@@ -2464,27 +2588,27 @@ async function ensureLocalExclude(root, entries) {
 }
 async function removeLocalExclude(root, entries) {
   const file = await gitInfoExcludePath(root);
-  if (!file || !existsSync16(file)) return null;
+  if (!file || !existsSync17(file)) return null;
   const drop = new Set(entries);
   const kept = [];
   const removed = [];
-  for (const line of readFileSync8(file, "utf8").split("\n")) {
+  for (const line of readFileSync9(file, "utf8").split("\n")) {
     if (drop.has(line.trim())) removed.push(line.trim());
     else kept.push(line);
   }
   if (removed.length > 0) {
-    writeFileSync6(file, kept.join("\n"));
+    writeFileSync7(file, kept.join("\n"));
   }
   return { file, added: removed };
 }
 function ensureGitignoreFallback(root, entries) {
-  const file = join12(root, ".gitignore");
-  const current = existsSync16(file) ? readFileSync8(file, "utf8") : "";
+  const file = join13(root, ".gitignore");
+  const current = existsSync17(file) ? readFileSync9(file, "utf8") : "";
   const lines = new Set(current.split("\n").map((l) => l.trim()));
   const added = entries.filter((e) => !lines.has(e));
   if (added.length > 0) {
     const prefix2 = current.length > 0 && !current.endsWith("\n") ? "\n" : "";
-    writeFileSync6(file, `${current}${prefix2}${added.map((e) => `${e}
+    writeFileSync7(file, `${current}${prefix2}${added.map((e) => `${e}
 `).join("")}`);
   }
   return { file, added };
@@ -2492,52 +2616,52 @@ function ensureGitignoreFallback(root, entries) {
 
 // src/helpers/state-artifacts.ts
 import {
-  existsSync as existsSync17,
+  existsSync as existsSync18,
   mkdirSync as mkdirSync2,
-  readdirSync as readdirSync7,
+  readdirSync as readdirSync8,
   renameSync,
   statSync as statSync4,
-  writeFileSync as writeFileSync7
+  writeFileSync as writeFileSync8
 } from "fs";
-import { join as join13 } from "path";
+import { join as join14 } from "path";
 var LEGACY_SUFFIX = ".progress.md";
 function migrateStateLayout(root) {
-  const stateDir = join13(root, ".gor-mobile", "state");
+  const stateDir = join14(root, ".gor-mobile", "state");
   const res = { migrated: [], skipped: [] };
-  if (!existsSync17(stateDir)) return res;
-  writeFileSync7(join13(stateDir, ".gitignore"), "*\n");
-  for (const name of readdirSync7(stateDir)) {
+  if (!existsSync18(stateDir)) return res;
+  writeFileSync8(join14(stateDir, ".gitignore"), "*\n");
+  for (const name of readdirSync8(stateDir)) {
     if (!name.endsWith(LEGACY_SUFFIX)) continue;
     const slug = name.slice(0, -LEGACY_SUFFIX.length);
     if (!slug) continue;
-    const target = join13(stateDir, slug, "progress.md");
-    if (existsSync17(target)) {
+    const target = join14(stateDir, slug, "progress.md");
+    if (existsSync18(target)) {
       res.skipped.push(name);
       continue;
     }
-    mkdirSync2(join13(stateDir, slug), { recursive: true });
-    renameSync(join13(stateDir, name), target);
+    mkdirSync2(join14(stateDir, slug), { recursive: true });
+    renameSync(join14(stateDir, name), target);
     res.migrated.push(name);
   }
   return res;
 }
 function listMd(dir) {
-  if (!existsSync17(dir)) return [];
-  return readdirSync7(dir).filter((f) => f.endsWith(".md")).map((f) => join13(dir, f));
+  if (!existsSync18(dir)) return [];
+  return readdirSync8(dir).filter((f) => f.endsWith(".md")).map((f) => join14(dir, f));
 }
 function artifactInventory(root) {
-  const gm = join13(root, ".gor-mobile");
-  const plans = listMd(join13(gm, "plans"));
-  const specs = listMd(join13(gm, "specs"));
-  const stateDir = join13(gm, "state");
+  const gm = join14(root, ".gor-mobile");
+  const plans = listMd(join14(gm, "plans"));
+  const specs = listMd(join14(gm, "specs"));
+  const stateDir = join14(gm, "state");
   const workspaces = [];
   const legacy = [];
-  if (existsSync17(stateDir)) {
-    for (const name of readdirSync7(stateDir)) {
-      const p = join13(stateDir, name);
+  if (existsSync18(stateDir)) {
+    for (const name of readdirSync8(stateDir)) {
+      const p = join14(stateDir, name);
       if (statSync4(p).isDirectory()) {
-        const cp = join13(p, "progress.md");
-        workspaces.push(existsSync17(cp) ? cp : p);
+        const cp = join14(p, "progress.md");
+        workspaces.push(existsSync18(cp) ? cp : p);
       } else if (name.endsWith(LEGACY_SUFFIX)) {
         legacy.push(p);
       }
@@ -2558,24 +2682,24 @@ function artifactInventory(root) {
 }
 
 // src/helpers/workflows-legacy.ts
-import { existsSync as existsSync18, readdirSync as readdirSync8, rmSync as rmSync6, rmdirSync } from "fs";
-import { join as join14 } from "path";
+import { existsSync as existsSync19, readdirSync as readdirSync9, rmSync as rmSync7, rmdirSync } from "fs";
+import { join as join15 } from "path";
 var LEGACY_RUNNER_AGENT = "gor-mobile-runner.md";
 function removeLegacyWorkflows(spec, marker) {
   const result = { workflows: [], runnerRemoved: false, guidelineRemoved: false };
-  const wfDir = join14(spec.home, "workflows");
+  const wfDir = join15(spec.home, "workflows");
   const owned = marker.managed_workflows ?? [];
-  if (owned.length > 0 && existsSync18(wfDir)) {
-    for (const entry of readdirSync8(wfDir)) {
+  if (owned.length > 0 && existsSync19(wfDir)) {
+    for (const entry of readdirSync9(wfDir)) {
       if (!owned.includes(entry)) continue;
-      rmSync6(join14(wfDir, entry), { force: true });
+      rmSync7(join15(wfDir, entry), { force: true });
       result.workflows.push(entry);
     }
-    if (readdirSync8(wfDir).length === 0) rmdirSync(wfDir);
+    if (readdirSync9(wfDir).length === 0) rmdirSync(wfDir);
   }
-  const runner = join14(spec.agentsDir, LEGACY_RUNNER_AGENT);
-  if (existsSync18(runner)) {
-    rmSync6(runner, { force: true });
+  const runner = join15(spec.agentsDir, LEGACY_RUNNER_AGENT);
+  if (existsSync19(runner)) {
+    rmSync7(runner, { force: true });
     result.runnerRemoved = true;
   }
   if ((marker.managed_settings ?? []).includes(WORKFLOW_SIZE_GUIDELINE)) {
@@ -2594,9 +2718,9 @@ function describeLegacyCleanup(c) {
 }
 
 // src/commands/init.ts
-var EXCLUDE_ENTRIES = [".claude/", `${PROJECT_STATE_DIR}/`];
+var EXCLUDE_ENTRIES = [".claude/", `${PROJECT_STATE_DIR}/`, ...agentHomeExists("codex") ? CODEX_EXCLUDES : []];
 function machineReady() {
-  if (!existsSync19(join15(GOR_MOBILE_TEMPLATES_DIR, "session-start-hook.sh"))) {
+  if (!existsSync20(join16(GOR_MOBILE_TEMPLATES_DIR, "session-start-hook.sh"))) {
     return { ok: false, reason: "hook scripts not found in ~/.gor-mobile/templates" };
   }
   if (!readManifest()) {
@@ -2669,7 +2793,7 @@ async function cmdInit(opts = {}) {
   const spec = projectClaudeSpec(root);
   const marker = readProjectMarker(root);
   const reinit = hasProjectMarker(root);
-  const legacyMarker = existsSync19(legacyProjectMarkerPath(root));
+  const legacyMarker = existsSync20(legacyProjectMarkerPath(root));
   console.log("");
   console.log(pc8.bold(pc8.magenta(`gor-mobile init`)) + pc8.dim(`  \xB7  ${root}`));
   if (reinit) log.info("Existing install found \u2014 refreshing (idempotent re-init).");
@@ -2716,10 +2840,11 @@ async function cmdInit(opts = {}) {
     }
     console.log("");
     for (const line of [
+      ...agentHomeExists("codex") ? ["Codex: install .agents/skills + .codex agents/hooks and disable Superpowers locally"] : [],
       `install skills \u2192 ${spec.skillsDir}`,
       `install agents \u2192 ${spec.agentsDir}`,
       `permission allowlist for skill subagents (git/ls, gradle, android CLI, adb, debroid, SDD scripts + codex companion) \u2192 ${spec.hooksFile}`,
-      ...(marker.managed_workflows?.length ?? 0) > 0 || (marker.managed_settings ?? []).includes(WORKFLOW_SIZE_GUIDELINE) || existsSync19(join15(spec.agentsDir, LEGACY_RUNNER_AGENT)) ? [`remove 0.4.x leftovers: .claude/workflows/gor-*.js, agents/gor-mobile-runner.md, ${WORKFLOW_SIZE_GUIDELINE}`] : [],
+      ...(marker.managed_workflows?.length ?? 0) > 0 || (marker.managed_settings ?? []).includes(WORKFLOW_SIZE_GUIDELINE) || existsSync20(join16(spec.agentsDir, LEGACY_RUNNER_AGENT)) ? [`remove 0.4.x leftovers: .claude/workflows/gor-*.js, agents/gor-mobile-runner.md, ${WORKFLOW_SIZE_GUIDELINE}`] : [],
       `merge SessionStart + UserPromptSubmit + PreToolUse \u2192 ${spec.hooksFile}`,
       `disable ${SUPERPOWERS_KEY} in ${spec.hooksFile}` + (opts.plugins ? ` (+enable ${opts.plugins})` : ""),
       `enable ${CLEAR_CONTEXT_ON_PLAN_ACCEPT} in ${spec.hooksFile}`,
@@ -2727,7 +2852,7 @@ async function cmdInit(opts = {}) {
       "android init \u2192 copy stock skill into .claude/skills, drop Claude-home copy",
       `write ${PROJECT_MARKER_NAME} (platform=${platform})`,
       ...legacyMarker ? [`move ${LEGACY_PROJECT_MARKER_NAME} \u2192 ${PROJECT_MARKER_NAME}, drop its exclude line`] : [],
-      ...existsSync19(join15(root, LEGACY_PROJECT_MCP_FILE)) ? [`drop ${DEV_KNOWLEDGE_MCP_NAME} from ${LEGACY_PROJECT_MCP_FILE}, clear its exclude line`] : [],
+      ...existsSync20(join16(root, LEGACY_PROJECT_MCP_FILE)) ? [`drop ${DEV_KNOWLEDGE_MCP_NAME} from ${LEGACY_PROJECT_MCP_FILE}, clear its exclude line`] : [],
       `git exclude += ${EXCLUDE_ENTRIES.join(", ")}`
     ]) {
       console.log(`    ${pc8.dim("[dry-run]")} ${line}`);
@@ -2735,6 +2860,11 @@ async function cmdInit(opts = {}) {
     return;
   }
   const gitMode = await ensureGit(root, opts);
+  if (agentHomeExists("codex")) {
+    copyHookTemplates();
+    installProjectCodex(root);
+    removeLegacyCodexWorkflow();
+  }
   installSessionStartHook(spec);
   installUserPromptSubmitHook(spec);
   installAstIndexGuardHook(spec);
@@ -2797,8 +2927,8 @@ async function cmdInit(opts = {}) {
   else if (!android.ran) log.warn("android CLI not on PATH \u2014 skipped android-cli skill (run 'gor-mobile setup')");
   else log.warn(`android-cli skill not placed: ${android.error ?? "stock skill missing"}`);
   const debroidSrc = debroidSkillSourceDir();
-  if (existsSync19(join15(debroidSrc, "SKILL.md"))) {
-    cpSync4(debroidSrc, join15(spec.skillsDir, "debroid-cli"), { recursive: true });
+  if (existsSync20(join16(debroidSrc, "SKILL.md"))) {
+    cpSync4(debroidSrc, join16(spec.skillsDir, "debroid-cli"), { recursive: true });
     log.ok(`debroid-cli skill \u2192 ${spec.skillsDir}/debroid-cli/`);
   }
   if (platform === "android") noteAstIndex(root);
@@ -2834,13 +2964,13 @@ async function cmdInit(opts = {}) {
 }
 function noteAstIndex(root) {
   if (!astIndexPath()) return;
-  if (existsSync19(join15(root, ".claude", "rules", "ast-index.md"))) return;
+  if (existsSync20(join16(root, ".claude", "rules", "ast-index.md")) || existsSync20(join16(root, ".gor-mobile", "ast-index.ready"))) return;
   note(
     [
       "ast-index CLI detected but this repo is not indexed yet. To enable the",
-      "structural-search guard, run once inside Claude Code:",
-      "  /ast-index:initialize-android",
-      "It writes .claude/rules/ast-index.md and builds the index."
+      "structural-search guard, initialize the index once from the project root.",
+      "  Codex: ast-index rebuild && touch .gor-mobile/ast-index.ready",
+      "  Claude Code: /ast-index:initialize-android"
     ].join("\n"),
     "ast-index (optional)"
   );
@@ -2851,11 +2981,11 @@ function outro(root, platform) {
   console.log("");
   console.log(pc8.bold("  Next steps:"));
   const steps = detectPlatform(root) === null ? [
-    "Open Claude Code in this folder: claude",
+    "Open Claude Code or Codex in this folder.",
     `Ask it to scaffold your ${platform} project \u2014 the brainstorming skill drives 'android' CLI.`
   ] : [
-    "Open Claude Code in this folder: claude",
-    "The SessionStart hook loads the gor-mobile skills automatically."
+    "Open Claude Code or Codex in this folder.",
+    "In Codex, trust the project and review /hooks before starting a new chat."
   ];
   for (const s of steps) console.log(`    ${pc8.cyan(s)}`);
   console.log("");
@@ -2866,8 +2996,8 @@ import pc9 from "picocolors";
 import { confirm as confirm2, isCancel as isCancel5 } from "@clack/prompts";
 
 // src/helpers/teardown.ts
-import { existsSync as existsSync20, readdirSync as readdirSync9, readFileSync as readFileSync9, rmSync as rmSync7 } from "fs";
-import { join as join16 } from "path";
+import { existsSync as existsSync21, readdirSync as readdirSync10, readFileSync as readFileSync10, rmSync as rmSync8 } from "fs";
+import { join as join17 } from "path";
 function teardownUserTarget(target, opts = {}) {
   log.step(`Removing gor-mobile from ${target.label} (${target.home})`);
   removeSessionStartHook(target);
@@ -2886,27 +3016,27 @@ function teardownUserTarget(target, opts = {}) {
   if (target.id === "claude") {
     cleanupLegacyCommands(CLAUDE_COMMANDS_DIR);
   }
-  if (existsSync20(target.skillsDir)) {
-    for (const entry of readdirSync9(target.skillsDir)) {
+  if (existsSync21(target.skillsDir)) {
+    for (const entry of readdirSync10(target.skillsDir)) {
       if (entry.startsWith("gor-mobile-")) {
-        rmSync7(join16(target.skillsDir, entry), { recursive: true, force: true });
+        rmSync8(join17(target.skillsDir, entry), { recursive: true, force: true });
       }
     }
   }
   log.ok(`Skills removed (${target.skillsDir})`);
-  if (existsSync20(target.agentsDir)) {
+  if (existsSync21(target.agentsDir)) {
     const ext = `.${target.agentFormat}`;
-    for (const entry of readdirSync9(target.agentsDir)) {
+    for (const entry of readdirSync10(target.agentsDir)) {
       if (entry.startsWith("gor-mobile-") && entry.endsWith(ext)) {
-        rmSync7(join16(target.agentsDir, entry), { force: true });
+        rmSync8(join17(target.agentsDir, entry), { force: true });
       }
     }
     if (target.id === "claude") {
-      const legacyCr = join16(target.agentsDir, "code-reviewer.md");
-      if (existsSync20(legacyCr)) {
-        const head = readFileSync9(legacyCr, "utf8").split("\n").slice(0, 20).join("\n");
+      const legacyCr = join17(target.agentsDir, "code-reviewer.md");
+      if (existsSync21(legacyCr)) {
+        const head = readFileSync10(legacyCr, "utf8").split("\n").slice(0, 20).join("\n");
         if (/^name: code-reviewer/m.test(head)) {
-          rmSync7(legacyCr);
+          rmSync8(legacyCr);
         }
       }
     }
@@ -2978,19 +3108,19 @@ async function cmdMigrate(opts = {}) {
 }
 
 // src/commands/doctor.ts
-import { existsSync as existsSync22, mkdirSync as mkdirSync3, mkdtempSync, readFileSync as readFileSync10, readdirSync as readdirSync10, rmSync as rmSync8, writeFileSync as writeFileSync8 } from "fs";
+import { existsSync as existsSync23, mkdirSync as mkdirSync3, mkdtempSync, readFileSync as readFileSync11, readdirSync as readdirSync11, rmSync as rmSync9, writeFileSync as writeFileSync9 } from "fs";
 import { tmpdir } from "os";
-import { join as join18 } from "path";
-import { execa as execa9 } from "execa";
+import { join as join19 } from "path";
+import { execa as execa10 } from "execa";
 
 // src/helpers/ast-index-freshness.ts
-import { existsSync as existsSync21 } from "fs";
-import { join as join17 } from "path";
-import { execa as execa8 } from "execa";
+import { existsSync as existsSync22 } from "fs";
+import { join as join18 } from "path";
+import { execa as execa9 } from "execa";
 async function runAstIndexUpdate(root) {
   if (!astIndexPath()) return null;
-  if (!existsSync21(join17(root, ".claude", "rules", "ast-index.md"))) return null;
-  const res = await execa8("ast-index", ["update"], {
+  if (!existsSync22(join18(root, ".claude", "rules", "ast-index.md")) && !existsSync22(join18(root, ".gor-mobile", "ast-index.ready"))) return null;
+  const res = await execa9("ast-index", ["update"], {
     cwd: root,
     reject: false,
     timeout: 1e4
@@ -3014,7 +3144,7 @@ function reportDep(name, path, required) {
   }
 }
 function checkFile(path, label) {
-  if (existsSync22(path)) {
+  if (existsSync23(path)) {
     log.ok(`${label} \u2192 ${path}`);
     return true;
   }
@@ -3022,7 +3152,7 @@ function checkFile(path, label) {
   return false;
 }
 function checkHooks(target) {
-  if (!existsSync22(target.hooksFile)) {
+  if (!existsSync23(target.hooksFile)) {
     log.warn(`No ${target.hooksFile}`);
     return;
   }
@@ -3032,17 +3162,19 @@ function checkHooks(target) {
       log.warn(`${hookType} hook NOT registered \u2014 run 'gor-mobile repair'`);
     } else if (n > 1) {
       log.warn(`${hookType} has ${n} duplicate managed entries \u2014 run 'gor-mobile repair'`);
+    } else if (!hookMatchesTemplate(hookType, target)) {
+      log.warn(`${hookType} hook differs from the installed template \u2014 run 'gor-mobile repair'`);
     } else {
       log.ok(`${hookType} hook registered`);
     }
   }
 }
 function checkInstructionsSection(target) {
-  if (!existsSync22(target.instructionsFile)) {
+  if (!existsSync23(target.instructionsFile)) {
     log.warn(`${target.instructionsFile} does not exist`);
     return;
   }
-  if (readFileSync10(target.instructionsFile, "utf8").includes(SECTION_BEGIN)) {
+  if (readFileSync11(target.instructionsFile, "utf8").includes(SECTION_BEGIN)) {
     log.ok("managed instructions section present");
   } else {
     log.warn("managed instructions section missing \u2014 run 'gor-mobile repair'");
@@ -3068,7 +3200,7 @@ function checkCodexStatusLine() {
   }
 }
 function checkRulesPack() {
-  if (!existsSync22(GOR_MOBILE_RULES_DIR)) {
+  if (!existsSync23(GOR_MOBILE_RULES_DIR)) {
     log.warn(`Rules pack not installed (${GOR_MOBILE_RULES_DIR}) \u2014 run 'gor-mobile setup'`);
     return;
   }
@@ -3086,11 +3218,12 @@ function checkHookTemplates() {
     "session-start-hook.sh",
     "user-prompt-submit-hook.sh",
     "ast-index-guard-hook.sh",
+    "agents-md-snippet-codex.md",
     "claude-md-snippet.md"
   ];
   let ok = true;
   for (const f of scripts) {
-    if (!existsSync22(join18(GOR_MOBILE_TEMPLATES_DIR, f))) {
+    if (!existsSync23(join19(GOR_MOBILE_TEMPLATES_DIR, f))) {
       ok = false;
       log.warn(`hook template missing: ${f} \u2014 run 'gor-mobile setup'`);
     }
@@ -3100,7 +3233,7 @@ function checkHookTemplates() {
 function checkSddScripts() {
   let ok = true;
   for (const name of SDD_SCRIPT_NAMES) {
-    if (!existsSync22(join18(GOR_MOBILE_HOME, "scripts", name))) {
+    if (!existsSync23(join19(GOR_MOBILE_HOME, "scripts", name))) {
       ok = false;
       log.warn(`SDD script missing: scripts/${name} \u2014 run 'gor-mobile setup'`);
     }
@@ -3115,25 +3248,26 @@ async function verboseHookEmulation(target) {
   ];
   for (const [file, label] of hooks) {
     const path = `${GOR_MOBILE_HOME}/templates/${file}`;
-    if (!existsSync22(path)) {
+    if (!existsSync23(path)) {
       log.warn(`[${label}] template missing: ${path}`);
       continue;
     }
     const input = label === "PreToolUse" ? JSON.stringify({
-      tool_name: "Grep",
+      tool_name: target.id === "codex" ? "Bash" : "Grep",
       cwd: process.cwd(),
-      tool_input: { pattern: "gor-mobile doctor probe" }
+      tool_input: target.id === "codex" ? { command: "git status --short" } : { pattern: "gor-mobile doctor probe" }
     }) : JSON.stringify({
       cwd: process.cwd(),
       session_id: "gor-mobile-doctor",
       prompt: "gor-mobile doctor"
     });
-    const result = await execa9("bash", [path], {
+    const result = await execa10("bash", [path], {
       reject: false,
       input,
       env: {
         ...process.env,
-        GORM_SKILLS_DIR: target.skillsDir
+        GORM_DIAGNOSTIC: "1",
+        GORM_CODEX: target.id === "codex" ? "1" : ""
       }
     });
     if (result.exitCode !== 0) {
@@ -3143,16 +3277,22 @@ async function verboseHookEmulation(target) {
     }
     if (label === "PreToolUse") {
       log.ok(`[${label}] guard allows non-symbol probe (exit 0)`);
-      const probeDir = mkdtempSync(join18(tmpdir(), "gorm-guard-probe-"));
+      const probeDir = mkdtempSync(join19(tmpdir(), "gorm-guard-probe-"));
       try {
-        mkdirSync3(join18(probeDir, ".claude", "rules"), { recursive: true });
-        writeFileSync8(join18(probeDir, ".claude", "rules", "ast-index.md"), "");
-        const deny = await execa9("bash", [path], {
+        if (target.id === "codex") {
+          mkdirSync3(join19(probeDir, ".gor-mobile"));
+          writeFileSync9(join19(probeDir, ".gor-mobile", "marker.json"), "{}");
+          writeFileSync9(join19(probeDir, ".gor-mobile", "ast-index.ready"), "");
+        } else {
+          mkdirSync3(join19(probeDir, ".claude", "rules"), { recursive: true });
+          writeFileSync9(join19(probeDir, ".claude", "rules", "ast-index.md"), "");
+        }
+        const deny = await execa10("bash", [path], {
           reject: false,
           input: JSON.stringify({
-            tool_name: "Grep",
+            tool_name: target.id === "codex" ? "Bash" : "Grep",
             cwd: probeDir,
-            tool_input: { pattern: "getFormatValue" }
+            tool_input: target.id === "codex" ? { command: "rg getFormatValue" } : { pattern: "getFormatValue" }
           })
         });
         if (deny.exitCode === 2) {
@@ -3163,7 +3303,7 @@ async function verboseHookEmulation(target) {
           );
         }
       } finally {
-        rmSync8(probeDir, { recursive: true, force: true });
+        rmSync9(probeDir, { recursive: true, force: true });
       }
       continue;
     }
@@ -3188,27 +3328,34 @@ async function verboseHookEmulation(target) {
   }
 }
 function verboseSkillsFrontmatter(target) {
-  if (!existsSync22(target.skillsDir)) {
+  if (!existsSync23(target.skillsDir)) {
     log.warn(`${target.skillsDir} missing`);
     return;
   }
   let count = 0;
   let bad = 0;
-  for (const entry of readdirSync10(target.skillsDir)) {
-    if (!entry.startsWith("gor-mobile-")) continue;
-    const skillMd = join18(target.skillsDir, entry, "SKILL.md");
-    if (!existsSync22(skillMd)) continue;
+  const templates = join19(gorMobileRoot(), "templates", "skills");
+  for (const dir of readdirSync11(templates, { withFileTypes: true })) {
+    if (!dir.isDirectory()) continue;
+    const entry = `gor-mobile-${dir.name}`;
+    const skillMd = join19(target.skillsDir, entry, "SKILL.md");
     count++;
-    const content = readFileSync10(skillMd, "utf8");
-    if (!/^name: gor-mobile-/m.test(content)) {
+    if (!existsSync23(skillMd)) {
       bad++;
-      log.warn(`  ${skillMd} missing 'name: gor-mobile-' prefix`);
+      log.warn(`Missing skill: ${skillMd}`);
+      continue;
+    }
+    const content = readFileSync11(skillMd, "utf8");
+    const header = /^---\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)/.exec(content)?.[1] ?? "";
+    if (!header.split(/\r?\n/).includes(`name: ${entry}`) || !/^description:[ \t]+\S/m.test(header)) {
+      bad++;
+      log.warn(`  ${skillMd} needs matching name and description`);
     }
   }
   if (bad === 0) {
-    log.ok(`Skills frontmatter OK (${count} SKILL.md files, all prefixed)`);
+    log.ok(`Skills frontmatter OK (${count} SKILL.md files, names and descriptions present)`);
   } else {
-    log.warn(`Skills frontmatter: ${bad} of ${count} missing prefix \u2014 run 'gor-mobile repair'`);
+    log.warn(`Skills frontmatter: ${bad} of ${count} missing or invalid \u2014 run 'gor-mobile repair'`);
   }
 }
 async function checkAndroidContract() {
@@ -3226,12 +3373,12 @@ async function checkAndroidContract() {
   }
 }
 function verboseContractLint(target) {
-  const skill = join18(target.skillsDir, "gor-mobile-using-android-cli", "SKILL.md");
-  if (!existsSync22(skill)) {
+  const skill = join19(target.skillsDir, "gor-mobile-using-android-cli", "SKILL.md");
+  if (!existsSync23(skill)) {
     log.warn("bridge skill missing \u2014 cannot lint contract");
     return;
   }
-  const text = readFileSync10(skill, "utf8");
+  const text = readFileSync11(skill, "utf8");
   const mentioned = /* @__PURE__ */ new Set();
   const re = /`android ([a-z-]+(?: [a-z-]+)?)/g;
   let m;
@@ -3245,7 +3392,7 @@ function verboseContractLint(target) {
 function checkAgentAllowlist(target) {
   const settings = readJsonSafe(target.hooksFile, {});
   const allow = settings.permissions?.allow ?? [];
-  const expected = [...AGENT_PERMISSION_ENTRIES, sddScriptsAllowEntry()];
+  const expected = [...AGENT_PERMISSION_ENTRIES, sddScriptsAllowEntry(), CROSS_REVIEW_HELPER_ENTRY];
   const missing = expected.filter((e) => !allow.includes(e));
   if (missing.length > 0) {
     log.warn(`permission allowlist incomplete (${missing.length} missing) \u2014 run 'gor-mobile repair'`);
@@ -3258,8 +3405,8 @@ function checkAgentAllowlist(target) {
   }
 }
 function checkLegacyWorkflows(target, marker) {
-  const leftovers = (marker.managed_workflows ?? []).filter((name) => existsSync22(join18(target.home, "workflows", name))).map((name) => `workflows/${name}`);
-  if (existsSync22(join18(target.agentsDir, LEGACY_RUNNER_AGENT))) leftovers.push(`agents/${LEGACY_RUNNER_AGENT}`);
+  const leftovers = (marker.managed_workflows ?? []).filter((name) => existsSync23(join19(target.home, "workflows", name))).map((name) => `workflows/${name}`);
+  if (existsSync23(join19(target.agentsDir, LEGACY_RUNNER_AGENT))) leftovers.push(`agents/${LEGACY_RUNNER_AGENT}`);
   if (leftovers.length > 0) {
     log.warn(`0.4.x workflow leftovers: ${leftovers.join(", ")} \u2014 run 'gor-mobile repair'`);
   }
@@ -3268,19 +3415,21 @@ function checkTarget(target) {
   checkFile(target.hooksFile, target.hooksKind === "codex-hooks-json" ? "hooks.json" : "settings file");
   checkHooks(target);
   checkFile(target.agentsDir, "agents/");
-  if (androidCliSkillInstalled(target.skillsDir)) {
+  if (target.id === "codex") {
+    checkFile(join19(target.agentsDir, "gor-mobile-code-reviewer.toml"), "Codex reviewer");
+  } else if (androidCliSkillInstalled(target.skillsDir)) {
     log.ok(`android-cli skill installed in ${target.skillsDir}`);
   } else if (androidCliPath()) {
     log.warn("android-cli skill missing \u2014 run 'gor-mobile repair'");
   }
-  const bridgePath = join18(target.skillsDir, "gor-mobile-using-android-cli", "SKILL.md");
-  if (existsSync22(bridgePath)) {
+  const bridgePath = join19(target.skillsDir, "gor-mobile-using-android-cli", "SKILL.md");
+  if (existsSync23(bridgePath)) {
     log.ok("gor-mobile-using-android-cli bridge skill installed");
   } else if (androidCliPath()) {
     log.warn("gor-mobile-using-android-cli skill missing \u2014 run 'gor-mobile repair'");
   }
-  const astIndexSkillPath = join18(target.skillsDir, "gor-mobile-ast-index", "SKILL.md");
-  if (existsSync22(astIndexSkillPath)) {
+  const astIndexSkillPath = join19(target.skillsDir, "gor-mobile-ast-index", "SKILL.md");
+  if (existsSync23(astIndexSkillPath)) {
     log.ok("gor-mobile-ast-index skill installed");
   } else {
     log.warn("gor-mobile-ast-index skill missing \u2014 run 'gor-mobile repair'");
@@ -3288,11 +3437,11 @@ function checkTarget(target) {
   if (target.instructionsFile) checkInstructionsSection(target);
   if (target.statusLineKind === "claude-command") checkStatusLine();
   else if (target.statusLineKind === "codex-config") checkCodexStatusLine();
-  if (target.scope === "project") checkAgentAllowlist(target);
+  if (target.id === "claude" && target.scope === "project") checkAgentAllowlist(target);
 }
 function checkProject(root) {
   const marker = readProjectMarker(root);
-  const legacy = existsSync22(legacyProjectMarkerPath(root));
+  const legacy = existsSync23(legacyProjectMarkerPath(root));
   log.ok(
     `${legacy ? LEGACY_PROJECT_MARKER_NAME : PROJECT_MARKER_NAME} \u2192 platform=${marker.platform ?? "?"}, v${marker.version ?? "?"} (${root})`
   );
@@ -3381,10 +3530,10 @@ async function cmdDoctor(opts = {}) {
   } else {
     log.info("  \u2192 debroid = runtime Android debugging for agents (optional) \u2014 run 'gor-mobile setup'");
   }
-  reportDep("jq", which("jq"), false);
+  reportDep("jq", which("jq"), true);
   if (!which("jq")) {
     log.info(
-      "  \u2192 jq powers the status line AND the ast-index guard hook (guard fails open without it) \u2014 brew install jq"
+      "  \u2192 jq is required for SessionStart, UserPromptSubmit and the search guard \u2014 brew install jq"
     );
   }
   const dk = resolveDevKnowledgeKey();
@@ -3408,8 +3557,17 @@ async function cmdDoctor(opts = {}) {
     log.info("  \u2192 cd into a mobile repo and run 'gor-mobile init' to install gor-mobile.");
   }
   if (agentHomeExists("codex")) {
-    log.step("Codex integration (user-level)");
-    checkTarget(TARGETS.codex);
+    if (root) {
+      log.step("Codex project");
+      log.info("File checks only. Verify hook trust with /hooks and skill discovery with /skills in the Codex CLI.");
+      const target = projectCodexSpec(root);
+      checkTarget(target);
+      emulationTargets.push(target);
+      if (hasStandaloneSuperpowers()) log.warn("Standalone Superpowers is visible independently of the plugin override");
+      if (!projectSuperpowersDisabled(root)) log.warn("Local Superpowers override missing \u2014 run gor-mobile repair");
+    }
+    log.step("Codex machine settings");
+    checkCodexStatusLine();
     const cx = codexMcpState();
     if (!cx.present) {
       log.warn(`${DEV_KNOWLEDGE_MCP_NAME} missing from config.toml \u2014 run 'gor-mobile mcp'`);
@@ -3420,7 +3578,6 @@ async function cmdDoctor(opts = {}) {
         `${DEV_KNOWLEDGE_MCP_NAME} registered (${cx.hasLiteralKey ? "http_headers" : "env_http_headers"})`
       );
     }
-    emulationTargets.push(TARGETS.codex);
   }
   if (opts.verbose) {
     for (const target of emulationTargets) {
@@ -3439,8 +3596,8 @@ async function cmdDoctor(opts = {}) {
 }
 
 // src/commands/repair.ts
-import { cpSync as cpSync5, existsSync as existsSync23 } from "fs";
-import { join as join19 } from "path";
+import { cpSync as cpSync5, existsSync as existsSync24 } from "fs";
+import { join as join20 } from "path";
 function refreshHooks(target) {
   const ss = installSessionStartHook(target);
   log.ok(
@@ -3487,8 +3644,8 @@ async function repairProject(root) {
   else if (!android.ran) log.info("android CLI not on PATH \u2014 skipped android-cli skill");
   else log.warn(`android-cli skill not placed: ${android.error ?? "stock skill missing"}`);
   const debroidSrc = debroidSkillSourceDir();
-  if (existsSync23(join19(debroidSrc, "SKILL.md"))) {
-    cpSync5(debroidSrc, join19(spec.skillsDir, "debroid-cli"), { recursive: true });
+  if (existsSync24(join20(debroidSrc, "SKILL.md"))) {
+    cpSync5(debroidSrc, join20(spec.skillsDir, "debroid-cli"), { recursive: true });
     log.ok(`debroid-cli skill \u2192 ${spec.skillsDir}/debroid-cli/`);
   }
   applyEnabledPlugins(spec.hooksFile, [], [SUPERPOWERS_KEY]);
@@ -3540,9 +3697,9 @@ async function repairProject(root) {
     await removeLocalExclude(root, [LEGACY_PROJECT_MARKER_NAME]);
   }
 }
-async function repairCodex(target) {
+function repairCodex(target) {
   log.step(`Repairing ${target.label} (${target.home})`);
-  refreshHooks(target);
+  removeLegacyCodexWorkflow();
   if (target.statusLineKind === "codex-config" && codexStatusLineState().managed) {
     installCodexStatusLine({ force: true });
     log.ok("Codex status line refreshed (tui.status_line)");
@@ -3552,19 +3709,6 @@ async function repairCodex(target) {
     installCodexDevKnowledgeMcp(resolveDevKnowledgeKey().key, { force: cx.managed });
     log.ok(`${DEV_KNOWLEDGE_MCP_NAME} refreshed in config.toml`);
   }
-  const skills = installSkills(target);
-  if (skills.missingPrefix.length > 0) {
-    log.warn(`Frontmatter rewrite failed in ${skills.missingPrefix.length} skill(s)`);
-  }
-  log.ok(`Skills refreshed (${skills.installed.length} gor-mobile-* dirs \u2192 ${target.skillsDir})`);
-  const agents = installAgents(target);
-  log.ok(`Agents refreshed (${agents.length} in ${target.agentsDir})`);
-  const androidRes = await runAndroidInit(target);
-  if (!androidRes.ran) log.info("android CLI not on PATH \u2014 skipping 'android init'");
-  else if (androidRes.skillInstalled) log.ok("android-cli skill refreshed via 'android init'");
-  else if (androidRes.error) log.warn(`'android init' failed: ${androidRes.error}`);
-  writeManagedSection(target.instructionsFile, join19(gorMobileRoot(), "templates", target.instructionsSnippet));
-  log.ok(`Managed instructions section refreshed (${target.instructionsFile})`);
 }
 async function cmdRepair(opts = {}) {
   copyHookTemplates();
@@ -3581,11 +3725,15 @@ async function cmdRepair(opts = {}) {
   const root = findProjectRoot();
   if (root) {
     await repairProject(root);
+    if (agentHomeExists("codex")) {
+      installProjectCodex(root);
+      await ensureLocalExclude(root, CODEX_EXCLUDES);
+    }
   } else {
     log.info("Not inside a gor-mobile repo \u2014 skipped project refresh (cd into one and run 'gor-mobile init').");
   }
   if (agentHomeExists("codex")) {
-    await repairCodex(TARGETS.codex);
+    repairCodex(TARGETS.codex);
   }
   await ensureAndroidCliCurrent({ skip: opts.skipAndroidUpdate });
   log.ok("Done. Run 'gor-mobile doctor' to verify.");
@@ -3666,11 +3814,12 @@ async function cmdMcp(opts = {}) {
 }
 
 // src/commands/uninstall.ts
-import { existsSync as existsSync24, readdirSync as readdirSync11, rmdirSync as rmdirSync2, rmSync as rmSync9 } from "fs";
-import { join as join20 } from "path";
+import { existsSync as existsSync25, readdirSync as readdirSync12, rmdirSync as rmdirSync2, rmSync as rmSync10 } from "fs";
+import { join as join21 } from "path";
 import { confirm as confirm3, isCancel as isCancel6, select as select3 } from "@clack/prompts";
 var EXCLUDE_ENTRIES2 = [
   ".claude/",
+  ...CODEX_EXCLUDES,
   `${PROJECT_STATE_DIR}/`,
   LEGACY_PROJECT_MARKER_NAME,
   LEGACY_PROJECT_MCP_FILE
@@ -3682,7 +3831,7 @@ async function resolveMode(opts) {
   const pick = await select3({
     message: "What do you want to remove?",
     options: [
-      { value: "project", label: "This repo", hint: `.claude footprint + ${PROJECT_MARKER_NAME}` },
+      { value: "project", label: "This repo", hint: `Claude + Codex footprint + ${PROJECT_MARKER_NAME}` },
       { value: "machine", label: "The whole machine", hint: "user homes + ~/.gor-mobile + rules" }
     ]
   });
@@ -3691,7 +3840,7 @@ async function resolveMode(opts) {
 }
 function rmdirIfEmpty(dir) {
   try {
-    if (existsSync24(dir) && readdirSync11(dir).length === 0) rmdirSync2(dir);
+    if (existsSync25(dir) && readdirSync12(dir).length === 0) rmdirSync2(dir);
   } catch {
   }
 }
@@ -3713,6 +3862,7 @@ async function uninstallProject(opts) {
   }
   const spec = projectClaudeSpec(root);
   const marker = readProjectMarker(root);
+  removeProjectCodex(root);
   removeSessionStartHook(spec);
   removeUserPromptSubmitHook(spec);
   removeAstIndexGuardHook(spec);
@@ -3733,30 +3883,31 @@ async function uninstallProject(opts) {
       legacyMcp.fileDeleted ? `Removed ${LEGACY_PROJECT_MCP_FILE}` : `Dropped ${legacyMcp.removed.join(", ")} from ${LEGACY_PROJECT_MCP_FILE}`
     );
   }
-  if (existsSync24(spec.skillsDir)) {
-    for (const entry of readdirSync11(spec.skillsDir)) {
+  if (existsSync25(spec.skillsDir)) {
+    for (const entry of readdirSync12(spec.skillsDir)) {
       if (entry.startsWith("gor-mobile-") || entry === "android-cli" || entry === "debroid-cli") {
-        rmSync9(join20(spec.skillsDir, entry), { recursive: true, force: true });
+        rmSync10(join21(spec.skillsDir, entry), { recursive: true, force: true });
       }
     }
     rmdirIfEmpty(spec.skillsDir);
   }
   log.ok(`Skills removed (${spec.skillsDir})`);
-  if (existsSync24(spec.agentsDir)) {
-    for (const entry of readdirSync11(spec.agentsDir)) {
+  if (existsSync25(spec.agentsDir)) {
+    for (const entry of readdirSync12(spec.agentsDir)) {
       if (entry.startsWith("gor-mobile-")) {
-        rmSync9(join20(spec.agentsDir, entry), { force: true });
+        rmSync10(join21(spec.agentsDir, entry), { force: true });
       }
     }
     rmdirIfEmpty(spec.agentsDir);
   }
   log.ok(`Agents removed (${spec.agentsDir})`);
   const legacy = removeLegacyWorkflows(spec, marker);
-  if (legacy.workflows.length > 0) log.ok(`Workflows removed (${join20(spec.home, "workflows")})`);
+  if (legacy.workflows.length > 0) log.ok(`Workflows removed (${join21(spec.home, "workflows")})`);
   removePermissionAllow(spec.hooksFile, marker.managed_permissions ?? []);
-  rmSync9(projectMarkerPath(root), { force: true });
-  rmSync9(legacyProjectMarkerPath(root), { force: true });
-  rmdirIfEmpty(join20(root, PROJECT_STATE_DIR));
+  rmSync10(projectMarkerPath(root), { force: true });
+  rmSync10(legacyProjectMarkerPath(root), { force: true });
+  rmSync10(join21(root, PROJECT_STATE_DIR, "ast-index.ready"), { force: true });
+  rmdirIfEmpty(join21(root, PROJECT_STATE_DIR));
   log.ok(`Removed ${PROJECT_MARKER_NAME}`);
   const excl = await removeLocalExclude(root, EXCLUDE_ENTRIES2);
   if (excl && excl.added.length > 0) log.ok(`Local ignore cleaned (${excl.file})`);
@@ -3779,11 +3930,11 @@ async function uninstallMachine(opts) {
     teardownUserTarget(target);
   }
   log.step(`Removing ${GOR_MOBILE_HOME} (templates, rules)`);
-  if (existsSync24(GOR_MOBILE_HOME)) {
-    rmSync9(GOR_MOBILE_HOME, { recursive: true, force: true });
+  if (existsSync25(GOR_MOBILE_HOME)) {
+    rmSync10(GOR_MOBILE_HOME, { recursive: true, force: true });
   }
   log.step(`Removing ${GOR_MOBILE_CONFIG}`);
-  if (existsSync24(GOR_MOBILE_CONFIG)) rmSync9(GOR_MOBILE_CONFIG);
+  if (existsSync25(GOR_MOBILE_CONFIG)) rmSync10(GOR_MOBILE_CONFIG);
   rmdirIfEmpty(GOR_MOBILE_CONFIG_DIR);
   log.ok("gor-mobile artifacts removed");
   const cli = androidCliPath();
@@ -3813,14 +3964,14 @@ async function cmdUninstall(opts = {}) {
 }
 
 // src/commands/rules.ts
-import { existsSync as existsSync25, rmSync as rmSync10 } from "fs";
+import { existsSync as existsSync26, rmSync as rmSync11 } from "fs";
 async function rulesList() {
-  if (!existsSync25(GOR_MOBILE_RULES_DIR)) {
+  if (!existsSync26(GOR_MOBILE_RULES_DIR)) {
     log.warn("No rules pack installed. Run: gor-mobile rules use <url>");
     return;
   }
   const m = readManifest();
-  const cfg = existsSync25(GOR_MOBILE_CONFIG) ? readConfig2() : {};
+  const cfg = existsSync26(GOR_MOBILE_CONFIG) ? readConfig2() : {};
   const { branch, rev } = await gitBranchAndRev();
   console.log("Installed pack:");
   console.log(`  name:    ${m?.name ?? "?"}`);
@@ -3839,14 +3990,14 @@ async function rulesUse(target) {
     return;
   }
   const backup = `${GOR_MOBILE_RULES_DIR}.bak`;
-  if (existsSync25(GOR_MOBILE_RULES_DIR)) {
+  if (existsSync26(GOR_MOBILE_RULES_DIR)) {
     log.info(`Backing up existing pack to ${backup}`);
-    if (existsSync25(backup)) rmSync10(backup, { recursive: true, force: true });
+    if (existsSync26(backup)) rmSync11(backup, { recursive: true, force: true });
     const { renameSync: renameSync2 } = await import("fs");
     renameSync2(GOR_MOBILE_RULES_DIR, backup);
   }
   try {
-    if (existsSync25(target)) {
+    if (existsSync26(target)) {
       log.info(`Copying local pack from ${target}`);
       copyFromLocal(target);
     } else {
@@ -3855,10 +4006,10 @@ async function rulesUse(target) {
     }
   } catch (err) {
     log.err(`Install failed \u2014 restoring backup: ${err.message}`);
-    if (existsSync25(GOR_MOBILE_RULES_DIR)) {
-      rmSync10(GOR_MOBILE_RULES_DIR, { recursive: true, force: true });
+    if (existsSync26(GOR_MOBILE_RULES_DIR)) {
+      rmSync11(GOR_MOBILE_RULES_DIR, { recursive: true, force: true });
     }
-    if (existsSync25(backup)) {
+    if (existsSync26(backup)) {
       const { renameSync: renameSync2 } = await import("fs");
       renameSync2(backup, GOR_MOBILE_RULES_DIR);
     }
@@ -3867,7 +4018,7 @@ async function rulesUse(target) {
   }
   saveConfig(target);
   log.ok(`Rules pack installed at ${GOR_MOBILE_RULES_DIR}`);
-  if (existsSync25(backup)) rmSync10(backup, { recursive: true, force: true });
+  if (existsSync26(backup)) rmSync11(backup, { recursive: true, force: true });
   const res = validateManifest();
   if (!res.ok) {
     for (const e of res.errors) log.err(e);
@@ -3909,7 +4060,7 @@ async function rulesValidate() {
 }
 
 // src/commands/docs.ts
-import { execa as execa10 } from "execa";
+import { execa as execa11 } from "execa";
 async function cmdDocs(query) {
   const q = query.join(" ").trim();
   if (!q) {
@@ -3920,7 +4071,7 @@ async function cmdDocs(query) {
   const cli = androidCliPath();
   if (cli) {
     log.info(`\u2192 android docs "${q}"`);
-    const res = await execa10(cli, ["docs", q], { stdio: "inherit", reject: false });
+    const res = await execa11(cli, ["docs", q], { stdio: "inherit", reject: false });
     if (res.exitCode === 0) return;
     log.warn("android docs returned nothing; falling back to web search");
   }
@@ -3931,9 +4082,9 @@ async function cmdDocs(query) {
 }
 
 // src/commands/self-update.ts
-import { existsSync as existsSync26 } from "fs";
-import { join as join21 } from "path";
-import { execa as execa11 } from "execa";
+import { existsSync as existsSync27 } from "fs";
+import { join as join22 } from "path";
+import { execa as execa12 } from "execa";
 function noteMigration() {
   if (legacyClaudeFootprint().length === 0) return;
   log.warn("A legacy v0.2.x global install remains in ~/.claude.");
@@ -3941,19 +4092,19 @@ function noteMigration() {
 }
 async function cmdSelfUpdate() {
   const root = gorMobileRoot();
-  if (existsSync26(join21(root, ".git"))) {
+  if (existsSync27(join22(root, ".git"))) {
     log.step(`git pull in ${root}`);
-    await execa11("git", ["-C", root, "pull", "--ff-only"], { stdio: "inherit" });
+    await execa12("git", ["-C", root, "pull", "--ff-only"], { stdio: "inherit" });
     log.step("npm install");
-    await execa11("npm", ["install", "--production=false"], { cwd: root, stdio: "inherit" });
+    await execa12("npm", ["install", "--production=false"], { cwd: root, stdio: "inherit" });
     log.step("npm run build");
-    await execa11("npm", ["run", "build"], { cwd: root, stdio: "inherit" });
+    await execa12("npm", ["run", "build"], { cwd: root, stdio: "inherit" });
     log.ok("CLI updated");
     noteMigration();
     return;
   }
   if (has("brew")) {
-    const res = await execa11("brew", ["list", "gor-mobile"], { reject: false });
+    const res = await execa12("brew", ["list", "gor-mobile"], { reject: false });
     if (res.exitCode === 0) {
       log.info("Brew-managed install \u2014 use: brew upgrade gor-mobile");
       noteMigration();
@@ -3967,18 +4118,18 @@ async function cmdSelfUpdate() {
 }
 
 // src/commands/android.ts
-import { existsSync as existsSync27 } from "fs";
-import { execa as execa12 } from "execa";
+import { existsSync as existsSync28 } from "fs";
+import { execa as execa13 } from "execa";
 async function cmdAndroid(args) {
   const cli = androidCliPath();
   if (cli) {
-    const res = await execa12(cli, args, { stdio: "inherit", reject: false });
+    const res = await execa13(cli, args, { stdio: "inherit", reject: false });
     process.exit(res.exitCode ?? 0);
   }
   const first = args[0];
-  if (first && ["build", "assemble", "assembleDebug", "assembleRelease"].includes(first) && existsSync27("./gradlew")) {
+  if (first && ["build", "assemble", "assembleDebug", "assembleRelease"].includes(first) && existsSync28("./gradlew")) {
     log.info(`Falling back to ./gradlew ${first}`);
-    const res = await execa12("./gradlew", [first], { stdio: "inherit", reject: false });
+    const res = await execa13("./gradlew", [first], { stdio: "inherit", reject: false });
     process.exit(res.exitCode ?? 0);
   }
   if (!first) {
@@ -3991,11 +4142,11 @@ async function cmdAndroid(args) {
 }
 
 // src/commands/android-skills.ts
-import { existsSync as existsSync28 } from "fs";
-import { join as join22 } from "path";
+import { existsSync as existsSync29 } from "fs";
+import { join as join23 } from "path";
 import { cancel as cancel5, isCancel as isCancel7, multiselect, spinner } from "@clack/prompts";
 function isInstalled(name) {
-  return existsSync28(join22(CLAUDE_SKILLS_DIR, name, "SKILL.md"));
+  return existsSync29(join23(CLAUDE_SKILLS_DIR, name, "SKILL.md"));
 }
 async function cmdAndroidSkills() {
   if (!androidCliPath()) {
@@ -4063,13 +4214,13 @@ async function cmdAndroidSkills() {
 }
 
 // src/commands/update.ts
-import { existsSync as existsSync29 } from "fs";
-import { join as join23 } from "path";
-import { execa as execa13 } from "execa";
+import { existsSync as existsSync30 } from "fs";
+import { join as join24 } from "path";
+import { execa as execa14 } from "execa";
 async function cmdUpdate() {
   log.step("Updating rules pack");
-  if (existsSync29(join23(GOR_MOBILE_RULES_DIR, ".git"))) {
-    const res = await execa13(
+  if (existsSync30(join24(GOR_MOBILE_RULES_DIR, ".git"))) {
+    const res = await execa14(
       "git",
       ["-C", GOR_MOBILE_RULES_DIR, "pull", "--ff-only"],
       { reject: false, stdio: "inherit" }
@@ -4080,12 +4231,12 @@ async function cmdUpdate() {
     log.warn("Rules pack is not a git repo \u2014 skipping pull");
   }
   if (has("brew")) {
-    const list = await execa13("brew", ["list", "gor-mobile"], { reject: false });
+    const list = await execa14("brew", ["list", "gor-mobile"], { reject: false });
     if (list.exitCode === 0) {
       log.step("Checking for brew update");
-      await execa13("brew", ["update"], { reject: false });
-      const info = await execa13("brew", ["info", "--json=v2", "gor-mobile"], { reject: false });
-      const versions = await execa13("brew", ["list", "--versions", "gor-mobile"], { reject: false });
+      await execa14("brew", ["update"], { reject: false });
+      const info = await execa14("brew", ["info", "--json=v2", "gor-mobile"], { reject: false });
+      const versions = await execa14("brew", ["list", "--versions", "gor-mobile"], { reject: false });
       try {
         const parsed = JSON.parse(info.stdout);
         const latest = parsed?.formulae?.[0]?.versions?.stable;
@@ -4154,7 +4305,7 @@ program.command("update").description("Pull latest rules, then repair managed fi
 program.command("self-update").description("Update the CLI itself (curl-install path)").action(async () => {
   await cmdSelfUpdate();
 });
-program.command("uninstall").description("Remove gor-mobile \u2014 from this repo (--project) or the whole machine (--machine)").option("-y, --yes", "skip confirmation").option("--project", "remove only this repo's .claude footprint + .gor-mobile/marker.json").option("--machine", "remove user agent homes + ~/.gor-mobile (templates, rules)").action(async (opts) => {
+program.command("uninstall").description("Remove gor-mobile \u2014 from this repo (--project) or the whole machine (--machine)").option("-y, --yes", "skip confirmation").option("--project", "remove only this repo's Claude and Codex files + .gor-mobile/marker.json").option("--machine", "remove user agent homes + ~/.gor-mobile (templates, rules)").action(async (opts) => {
   await cmdUninstall(opts);
 });
 var rules = program.command("rules").description("Manage the architecture rules pack");

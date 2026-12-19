@@ -1,6 +1,7 @@
 {
   "name": "plan-stdlib-email",
   "split": "test",
+  "tier": "heavy",
   "harness": [
     "claude",
     "codex"

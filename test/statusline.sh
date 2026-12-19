@@ -3,6 +3,7 @@
 # current GOR_MOBILE_HOME, never touches a foreign statusLine, and uninstall
 # removes only the managed one. Drives the real shipped binary.
 set -euo pipefail
+unset CODEX_HOME CLAUDE_CONFIG_DIR GOR_MOBILE_ROOT
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 

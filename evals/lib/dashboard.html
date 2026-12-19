@@ -1,0 +1,264 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>gor-mobile benchmark</title>
+<style>
+.viz-root {
+  color-scheme: light;
+  --page: #f9f9f9; --surface: #ffffff; --ink: #191919; --ink-2: #666666;
+  --grid: #e7e7e7; --axis: #c2c2c2; --border: rgba(11,11,11,0.10);
+  --train: #257de0; --test: #f47230; --muted: #9c9c9c;
+  --good: #0aac23; --critical: #dc3c3d; --up-text: #006c10; --down-text: #b42a2b;
+  --heat-0: #eef5fe; --heat-1: #cce3fd; --heat-2: #9dc8f7; --heat-3: #6aabf1;
+}
+@media (prefers-color-scheme: dark) {
+  :root:where(:not([data-theme="light"])) .viz-root {
+    color-scheme: dark;
+    --page: #0b0b0b; --surface: #191919; --ink: #efefef; --ink-2: #9c9c9c;
+    --grid: #303030; --axis: #474747; --border: rgba(255,255,255,0.10);
+    --train: #338ced; --test: #e76624; --muted: #666666;
+    --good: #0aac23; --critical: #dc3c3d; --up-text: #53c556; --down-text: #eb6263;
+    --heat-0: #1d2530; --heat-1: #0e3d7e; --heat-2: #1757ac; --heat-3: #1b64be;
+  }
+}
+* { box-sizing: border-box; }
+body { margin: 0; }
+.viz-root { background: var(--page); color: var(--ink); font: 14px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif; min-height: 100vh; padding: 24px; }
+.wrap { max-width: 1120px; margin: 0 auto; }
+h1 { font-size: 20px; font-weight: 600; margin: 0; }
+.sub { color: var(--ink-2); margin: 2px 0 16px; }
+.filters { display: flex; gap: 8px; align-items: center; margin-bottom: 16px; }
+.filters span { color: var(--ink-2); }
+.seg { display: inline-flex; border: 1px solid var(--border); border-radius: 8px; overflow: hidden; background: var(--surface); }
+.seg button { font: inherit; color: var(--ink-2); background: none; border: 0; padding: 6px 14px; cursor: pointer; }
+.seg button[aria-pressed="true"] { color: var(--ink); font-weight: 600; background: var(--grid); }
+.seg button:focus-visible, .band:focus-visible { outline: 2px solid var(--train); outline-offset: -2px; }
+.tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 12px; margin-bottom: 12px; }
+.card { background: var(--surface); border: 1px solid var(--border); border-radius: 10px; padding: 14px 16px; position: relative; }
+.tile .label { color: var(--ink-2); font-size: 12px; }
+.tile .value { font-size: 26px; font-weight: 600; margin: 2px 0; }
+.tile .note { color: var(--ink-2); font-size: 12px; }
+.delta.up { color: var(--up-text); } .delta.down { color: var(--down-text); }
+.status { display: inline-flex; align-items: center; gap: 8px; }
+.status i { width: 22px; height: 22px; border-radius: 50%; display: inline-grid; place-items: center; color: #fff; font-style: normal; font-size: 13px; font-weight: 700; }
+.grid2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(380px, 1fr)); gap: 12px; margin-bottom: 12px; }
+.card h2 { font-size: 14px; font-weight: 600; margin: 0; }
+.card .cap { color: var(--ink-2); font-size: 12px; margin: 2px 0 8px; }
+.legend { display: flex; gap: 14px; color: var(--ink-2); font-size: 12px; margin-bottom: 4px; }
+.legend b { display: inline-block; width: 14px; height: 2px; vertical-align: middle; margin-right: 6px; border-radius: 1px; }
+svg { display: block; width: 100%; height: auto; overflow: visible; }
+svg text { fill: var(--ink-2); font-size: 11px; font-variant-numeric: tabular-nums; }
+.band { fill: transparent; outline: none; }
+.tip { position: absolute; pointer-events: none; background: var(--surface); border: 1px solid var(--border); border-radius: 8px; padding: 8px 10px; font-size: 12px; box-shadow: 0 4px 16px rgba(0,0,0,0.12); min-width: 150px; z-index: 2; display: none; }
+.tip .t { color: var(--ink-2); margin-bottom: 4px; }
+.tip .r { display: flex; justify-content: space-between; gap: 14px; }
+.tip .r b { font-weight: 600; }
+.tip .k { display: inline-block; width: 10px; height: 2px; vertical-align: middle; margin-right: 6px; }
+.scroll { overflow-x: auto; }
+table { border-collapse: collapse; width: 100%; font-size: 12px; font-variant-numeric: tabular-nums; }
+th, td { padding: 5px 8px; text-align: right; white-space: nowrap; border-bottom: 1px solid var(--grid); }
+th { color: var(--ink-2); font-weight: 500; }
+th:first-child, td:first-child, td.l, th.l { text-align: left; }
+td.heat { text-align: center; min-width: 54px; }
+.empty { color: var(--ink-2); padding: 40px 0; text-align: center; }
+code { font: 12px ui-monospace, SFMono-Regular, Menlo, monospace; }
+</style>
+</head>
+<body>
+<div class="viz-root"><div class="wrap">
+  <h1>gor-mobile benchmark</h1>
+  <div class="sub" id="sub"></div>
+  <div class="filters"><span>Client</span><div class="seg" id="clients" role="group" aria-label="Client"></div></div>
+  <div id="app"></div>
+</div></div>
+<script type="application/json" id="data">"__DATA__"</script>
+<script>
+const DATA = JSON.parse(document.getElementById("data").textContent);
+const NS = "http://www.w3.org/2000/svg";
+const el = (tag, attrs = {}, text) => { const n = document.createElement(tag); for (const [k, v] of Object.entries(attrs)) n.setAttribute(k, v); if (text !== undefined) n.textContent = text; return n; };
+const svg = (tag, attrs = {}, text) => { const n = document.createElementNS(NS, tag); for (const [k, v] of Object.entries(attrs)) n.setAttribute(k, v); if (text !== undefined) n.textContent = text; return n; };
+const pct = (x) => (x === null || x === undefined ? "—" : (x * 100).toFixed(0) + "%");
+const pp = (x) => (x > 0 ? "+" : x < 0 ? "−" : "") + Math.abs(x * 100).toFixed(1) + " pp";
+const num = (x, d = 1) => (x === null || x === undefined ? "—" : x.toFixed(d));
+const compact = (x) => (x === null || x === undefined ? "—" : x >= 1e6 ? (x / 1e6).toFixed(1) + "M" : x >= 1e4 ? (x / 1e3).toFixed(0) + "K" : x >= 1e3 ? (x / 1e3).toFixed(1) + "K" : x.toFixed(0));
+const clients = Object.keys(DATA.history).filter((h) => DATA.history[h].length);
+const seriesName = (h) => h.replace(/^claude/, "Claude Code").replace(/^codex/, "Codex").replace(/-(\w+)$/, " · $1");
+let client = clients[0];
+
+function label(run, all) {
+  const same = all.filter((r) => r.cand.version === run.cand.version).length > 1;
+  return run.cand.version + (same ? " · " + run.date.slice(5, 10) : "");
+}
+
+function chart(host, { runs, series, yMin, yMax, ticks, fmt, refs = [], whiskers = false, tipExtra }) {
+  const W = 520, H = 220, L = 44, R = 70, T = 12, B = 30;
+  const root = svg("svg", { viewBox: `0 0 ${W} ${H}`, role: "img" });
+  const x = (i) => (runs.length === 1 ? L + (W - L - R) / 2 : L + (i * (W - L - R)) / (runs.length - 1));
+  const y = (v) => T + (1 - (v - yMin) / (yMax - yMin)) * (H - T - B);
+  for (const t of ticks) {
+    root.append(svg("line", { x1: L, x2: W - R, y1: y(t), y2: y(t), stroke: t === 0 && yMin < 0 ? "var(--axis)" : "var(--grid)", "stroke-width": 1 }));
+    root.append(svg("text", { x: L - 8, y: y(t) + 4, "text-anchor": "end" }, fmt(t)));
+  }
+  for (const r of refs) {
+    root.append(svg("line", { x1: L, x2: W - R, y1: y(r.value), y2: y(r.value), stroke: "var(--ink-2)", "stroke-width": 1.5, "stroke-dasharray": "6 4" }));
+    root.append(svg("text", { x: W - R + 6, y: y(r.value) + 4 }, r.name));
+  }
+  const step = Math.max(1, Math.ceil(runs.length / 8));
+  runs.forEach((r, i) => { if (i % step === 0 || i === runs.length - 1) root.append(svg("text", { x: x(i), y: H - 8, "text-anchor": "middle" }, label(r, runs))); });
+  const hair = svg("line", { y1: T, y2: H - B, stroke: "var(--axis)", "stroke-width": 1, visibility: "hidden" });
+  root.append(hair);
+  const ends = [];
+  series.forEach((s, si) => {
+    const pts = s.values.map((v, i) => (v === null || v === undefined ? null : [x(i) + (whiskers ? (si - (series.length - 1) / 2) * 10 : 0), y(v), i])).filter(Boolean);
+    if (!whiskers && pts.length > 1) root.append(svg("path", { d: "M" + pts.map((p) => p[0] + " " + p[1]).join("L"), fill: "none", stroke: s.color, "stroke-width": 2, "stroke-linejoin": "round", "stroke-linecap": "round" }));
+    for (const p of pts) {
+      if (whiskers) root.append(svg("line", { x1: p[0], x2: p[0], y1: y(s.hi[p[2]]), y2: y(s.lo[p[2]]), stroke: s.color, "stroke-width": 2, "stroke-linecap": "round" }));
+      if (whiskers || pts.length < 12) root.append(svg("circle", { cx: p[0], cy: p[1], r: 4, fill: s.color, stroke: "var(--surface)", "stroke-width": 2 }));
+    }
+    if (!whiskers && pts.length) ends.push({ name: s.name, y: pts[pts.length - 1][1], x: pts[pts.length - 1][0] });
+  });
+  ends.sort((a, b) => a.y - b.y);
+  if (ends.every((e, i) => i === 0 || e.y - ends[i - 1].y >= 13)) for (const e of ends) root.append(svg("text", { x: e.x + 8, y: e.y + 4 }, e.name.split(" ")[0]));
+  const tip = el("div", { class: "tip" });
+  const show = (i, bx) => {
+    hair.setAttribute("x1", x(i)); hair.setAttribute("x2", x(i)); hair.setAttribute("visibility", "visible");
+    tip.replaceChildren(el("div", { class: "t" }, `${runs[i].cand.version} vs ${runs[i].base.label} · ${runs[i].date.slice(0, 10)}`));
+    for (const s of series) {
+      const row = el("div", { class: "r" });
+      const name = el("span"); const key = el("span", { class: "k" }); key.style.background = s.color; name.append(key, s.name);
+      const v = s.values[i]; const extra = whiskers && v !== null && v !== undefined ? ` [${fmt(s.lo[i])}, ${fmt(s.hi[i])}]` : "";
+      row.append(name, el("b", {}, (v === null || v === undefined ? "—" : fmt(v)) + extra)); tip.append(row);
+    }
+    if (tipExtra) tip.append(el("div", { class: "t" }, tipExtra(runs[i])));
+    tip.style.display = "block";
+    const box = host.getBoundingClientRect(); const left = bx - box.left + 14;
+    tip.style.left = Math.min(left, box.width - tip.offsetWidth - 8) + "px"; tip.style.top = "56px";
+  };
+  const hide = () => { hair.setAttribute("visibility", "hidden"); tip.style.display = "none"; };
+  const bw = runs.length === 1 ? W - L - R : (W - L - R) / (runs.length - 1);
+  runs.forEach((r, i) => {
+    const band = svg("rect", { class: "band", x: x(i) - bw / 2, y: T, width: bw, height: H - T - B, tabindex: 0, "aria-label": `${label(r, runs)}: ` + series.map((s) => `${s.name} ${s.values[i] === null || s.values[i] === undefined ? "no data" : fmt(s.values[i])}`).join(", ") });
+    band.addEventListener("pointermove", (e) => show(i, e.clientX));
+    band.addEventListener("focus", () => show(i, band.getBoundingClientRect().left));
+    band.addEventListener("pointerleave", hide); band.addEventListener("blur", hide);
+    root.append(band);
+  });
+  host.append(root, tip);
+}
+
+function card(title, cap, legend) {
+  const c = el("div", { class: "card" });
+  c.append(el("h2", {}, title), el("div", { class: "cap" }, cap));
+  if (legend) { const lg = el("div", { class: "legend" }); for (const s of legend) { const item = el("span"); const key = el("b"); key.style.background = s.color; item.append(key, s.name); lg.append(item); } c.append(lg); }
+  return c;
+}
+const niceMax = (v) => { if (!(v > 0)) return 1; const p = Math.pow(10, Math.floor(Math.log10(v))); const m = v / p; return (m <= 1 ? 1 : m <= 2 ? 2 : m <= 5 ? 5 : 10) * p; };
+const ticks4 = (max) => [0, max / 4, max / 2, (3 * max) / 4, max];
+
+function tile(labelText, value, note, deltaText, deltaClass) {
+  const t = el("div", { class: "card tile" });
+  t.append(el("div", { class: "label" }, labelText));
+  const v = el("div", { class: "value" }); if (value instanceof Node) v.append(value); else v.textContent = value; t.append(v);
+  const n = el("div", { class: "note" }); if (deltaText) n.append(el("span", { class: "delta " + (deltaClass || "") }, deltaText), " "); n.append(note || ""); t.append(n);
+  return t;
+}
+function change(base, cand, lowerIsBetter) {
+  if (!(base > 0) || cand === null || cand === undefined) return [null, ""];
+  const d = (cand - base) / base; if (Math.abs(d) < 0.005) return ["0%", ""];
+  const good = lowerIsBetter ? d < 0 : d > 0;
+  return [(d > 0 ? "▲ +" : "▼ −") + Math.abs(d * 100).toFixed(0) + "%", good ? "up" : "down"];
+}
+
+function render() {
+  const app = document.getElementById("app"); app.replaceChildren();
+  const runs = DATA.history[client] ?? [];
+  if (!runs.length) { app.append(el("div", { class: "card empty" }, "No recorded runs yet. Run the benchmark per evals/BENCHMARK.md and record it with: node evals/report.mjs <scores.jsonl> --base base --cand cand --record")); return; }
+  const last = runs[runs.length - 1]; const tb = last.totals.base, tc = last.totals.cand;
+  const tiles = el("div", { class: "tiles" });
+  const VERDICT = { keep: ["✓", "var(--good)", "Keep"], revert: ["✕", "var(--critical)", "Revert"], noise: ["≈", "var(--muted)", "No change"] }[last.verdict] ?? ["?", "var(--muted)", last.verdict];
+  const st = el("span", { class: "status" }); const icon = el("i", {}, VERDICT[0]); icon.style.background = VERDICT[1]; st.append(icon, VERDICT[2]);
+  const up = (d) => d.lo > 0 && d.mean >= last.noise, down = (d) => d.hi < 0 && -d.mean >= last.noise;
+  const why = down(last.train) || down(last.test) ? "a regression beyond noise" : up(last.train) && up(last.test) ? "train and test both up" : up(last.train) ? "train up, held-out test flat" : "within noise";
+  tiles.append(tile("Verdict, latest run", st, `${why} · ${last.cand.label} vs ${last.base.label}`));
+  for (const split of ["test", "train"]) {
+    const d = last[split]; const cls = d.lo > 0 ? "up" : d.hi < 0 ? "down" : "";
+    tiles.append(tile(`Pass rate, ${split}`, pct(tc.pass[split]), `vs ${pct(tb.pass[split])}, ${d.n} cases`, (d.mean > 0 ? "▲ " : d.mean < 0 ? "▼ " : "") + pp(d.mean), cls));
+  }
+  const money = client.startsWith("claude");
+  const [cd, cc] = change(money ? tb.cost_per_run : tb.tokens_per_run, money ? tc.cost_per_run : tc.tokens_per_run, true);
+  tiles.append(tile(money ? "Cost per run" : "Tokens per run", money ? "$" + num(tc.cost_per_run, 2) : compact(tc.tokens_per_run), "vs previous release", cd, cc));
+  const [dd, dc] = change(tb.duration_med, tc.duration_med, true);
+  tiles.append(tile("Median time per run", num(tc.duration_med, 0) + " s", `${num(tc.turns_mean, 1)} turns on average`, dd, dc));
+  app.append(tiles);
+
+  const S = [{ name: "test", color: "var(--test)" }, { name: "train", color: "var(--train)" }];
+  const g1 = el("div", { class: "grid2" });
+  const c1 = card("Pass rate by version", "Share of runs where every check of the case held, candidate version", S);
+  chart(c1, { runs, yMin: 0, yMax: 1, ticks: [0, 0.25, 0.5, 0.75, 1], fmt: pct, series: S.map((s) => ({ ...s, values: runs.map((r) => r.totals.cand.pass[s.name]) })), tipExtra: (r) => `previous release: test ${pct(r.totals.base.pass.test)}, train ${pct(r.totals.base.pass.train)}` });
+  const c2 = card("Change against the previous release", "Paired difference per case, percentage points, with the 95% interval", S);
+  const span = Math.max(0.1, ...runs.flatMap((r) => ["train", "test"].flatMap((k) => [Math.abs(r[k].lo), Math.abs(r[k].hi)])), ...runs.map((r) => r.noise));
+  const lim = Math.ceil(span * 10 * 1.15) / 10; const noise = last.noise;
+  chart(c2, { runs, yMin: -lim, yMax: lim, ticks: [-lim, -lim / 2, 0, lim / 2, lim], fmt: (v) => (v * 100).toFixed(0), whiskers: true, refs: [{ value: noise, name: "noise +" + (noise * 100).toFixed(0) }, { value: -noise, name: "noise −" + (noise * 100).toFixed(0) }], series: S.map((s) => ({ ...s, values: runs.map((r) => r[s.name].mean), lo: runs.map((r) => r[s.name].lo), hi: runs.map((r) => r[s.name].hi) })) });
+  g1.append(c1, c2); app.append(g1);
+
+  const P = [{ name: "candidate", color: "var(--train)", key: "cand" }, { name: "previous release", color: "var(--muted)", key: "base" }];
+  const g2 = el("div", { class: "grid2" });
+  const costKey = money ? "cost_per_run" : "tokens_per_run";
+  const c3 = card(money ? "Cost per run" : "Tokens per run", money ? "US dollars, mean over all runs of the version" : "Input + output tokens, mean over all runs of the version", P);
+  const cmax = niceMax(Math.max(...runs.flatMap((r) => [r.totals.base[costKey] ?? 0, r.totals.cand[costKey] ?? 0])));
+  chart(c3, { runs, yMin: 0, yMax: cmax, ticks: ticks4(cmax), fmt: money ? (v) => "$" + v.toFixed(2) : compact, series: P.map((s) => ({ ...s, values: runs.map((r) => r.totals[s.key][costKey]) })) });
+  const c4 = card("Time per run", "Median wall time of one run, seconds", P);
+  const dmax = niceMax(Math.max(...runs.flatMap((r) => [r.totals.base.duration_med ?? 0, r.totals.cand.duration_med ?? 0])));
+  chart(c4, { runs, yMin: 0, yMax: dmax, ticks: ticks4(dmax), fmt: (v) => v.toFixed(0) + " s", series: P.map((s) => ({ ...s, values: runs.map((r) => r.totals[s.key].duration_med) })), tipExtra: (r) => `turns: ${num(r.totals.cand.turns_mean, 1)} vs ${num(r.totals.base.turns_mean, 1)}` });
+  g2.append(c3, c4); app.append(g2);
+
+  const shown = runs.slice(-8);
+  const c5 = card("Cases", `Pass rate of the candidate in the last ${shown.length} recorded run(s); the last three columns compare the latest run with the previous release. Regressions first.`);
+  const names = [...new Set(runs.flatMap((r) => Object.keys(r.cases)))];
+  const dOf = (n) => { const c = last.cases[n]; return c && c.base !== undefined && c.cand !== undefined ? c.cand - c.base : 0; };
+  names.sort((a, b) => dOf(a) - dOf(b) || a.localeCompare(b));
+  const t = el("table"); const hr = el("tr"); hr.append(el("th", {}, "Case"), el("th", { class: "l" }, "Split"));
+  for (const r of shown) hr.append(el("th", { title: `${r.cand.label} vs ${r.base.label}, ${r.date.slice(0, 10)}` }, label(r, runs)));
+  hr.append(el("th", {}, "Previous"), el("th", {}, "Latest"), el("th", {}, "Δ")); t.append(hr);
+  for (const n of names) {
+    const tr = el("tr"); const split = runs.map((r) => r.cases[n]?.split).filter(Boolean).pop();
+    tr.append(el("td", {}, n), el("td", { class: "l" }, split ?? ""));
+    for (const r of shown) {
+      const v = r.cases[n]?.cand; const td = el("td", { class: "heat" }, v === undefined ? "—" : pct(v));
+      if (v !== undefined) td.style.background = `var(--heat-${v >= 0.99 ? 3 : v >= 0.6 ? 2 : v > 0 ? 1 : 0})`;
+      td.title = `${n} · ${r.cand.label}: ${v === undefined ? "not run" : pct(v)}`; tr.append(td);
+    }
+    const c = last.cases[n] ?? {}; const d = dOf(n);
+    tr.append(el("td", {}, pct(c.base)), el("td", {}, pct(c.cand)));
+    tr.append(el("td", { class: "delta " + (d > 0 ? "up" : d < 0 ? "down" : "") }, d === 0 ? "0" : (d > 0 ? "▲ " : "▼ ") + pp(d)));
+    t.append(tr);
+  }
+  const sc = el("div", { class: "scroll" }); sc.append(t); c5.append(sc); app.append(c5);
+
+  const c6 = card("Recorded runs", "Every number behind the charts above");
+  c6.style.marginTop = "12px";
+  const rt = el("table"); const rh = el("tr");
+  for (const [h, l] of [["Date", 1], ["Candidate", 1], ["Previous", 1], ["Verdict", 1], ["Test Δ", 0], ["Train Δ", 0], ["Noise", 0], ["Pass test", 0], ["Pass train", 0], [money ? "$ / run" : "Tokens / run", 0], ["Time, s", 0], ["Turns", 0], ["Runs", 0], ["Errors", 0], ["Model", 1], ["CLI", 1]]) rh.append(el("th", l ? { class: "l" } : {}, h));
+  rt.append(rh);
+  for (const r of [...runs].reverse()) {
+    const tr = el("tr"); const iv = (d) => `${pp(d.mean)} [${(d.lo * 100).toFixed(1)}, ${(d.hi * 100).toFixed(1)}]`; const c = r.totals.cand;
+    const cells = [[r.date.slice(0, 10), 1], [r.cand.label, 1], [r.base.label, 1], [r.verdict, 1], [iv(r.test), 0], [iv(r.train), 0], [(r.noise * 100).toFixed(0) + " pp", 0], [pct(c.pass.test), 0], [pct(c.pass.train), 0], [money ? num(c.cost_per_run, 2) : compact(c.tokens_per_run), 0], [num(c.duration_med, 0), 0], [num(c.turns_mean, 1), 0], [String(r.runs), 0], [String(r.errors), 0], [(r.models.cand ?? []).join(", ") || "—", 1], [r.cli ?? "—", 1]];
+    for (const [v, l] of cells) tr.append(el("td", l ? { class: "l" } : {}, v));
+    rt.append(tr);
+  }
+  const rs = el("div", { class: "scroll" }); rs.append(rt); c6.append(rs); app.append(c6);
+}
+
+document.getElementById("sub").textContent = `Generated ${DATA.generated.slice(0, 16).replace("T", " ")} UTC · ` + (clients.length ? clients.map((h) => `${seriesName(h)}: ${DATA.history[h].length} run(s)`).join(", ") : "no recorded runs") + " · numbers of the two clients are not comparable with each other";
+const seg = document.getElementById("clients");
+for (const h of clients.length ? clients : ["claude"]) {
+  const b = el("button", { type: "button", "aria-pressed": String(h === client) }, seriesName(h));
+  b.addEventListener("click", () => { client = h; for (const x of seg.children) x.setAttribute("aria-pressed", String(x === b)); render(); });
+  seg.append(b);
+}
+render();
+</script>
+</body>
+</html>

@@ -1,13 +1,14 @@
 {
   "name": "neg-thanks",
   "split": "train",
+  "tier": "light",
   "harness": [
     "claude",
     "codex"
   ],
   "fixture": "empty",
   "prompt": "спасибо, всё понятно",
-  "max_turns": 4,
+  "max_turns": 1,
   "runs": 3,
   "allowed_tools": [
     "Skill",

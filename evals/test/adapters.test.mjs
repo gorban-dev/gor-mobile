@@ -11,9 +11,30 @@ test("claude: skill, read, deny, bash, write, meta", () => {
   const kinds = events.map((e) => e.kind);
   assert.deepEqual(kinds, ["text", "skill", "read", "tool", "deny", "bash", "write"]);
   assert.equal(events[1].name, "gor-mobile-brainstorming");
-  assert.equal(meta.model, "claude-opus-5-5");
+  assert.equal(meta.model, "fixture-model");
   assert.equal(meta.cost_usd, 0.18);
   assert.equal(meta.final_text, "done");
+});
+
+test("claude: usage windows and a rejected run", () => {
+  const ev = (status, windows) => JSON.stringify({ type: "rate_limit_event", rate_limit_info: { status, resetsAt: 1797940800, unifiedWindows: windows } });
+  const ok = parseClaude([
+    ev("allowed", { five_hour: { utilization: 0.4 }, seven_day: { utilization: 0.1 } }),
+    ev("allowed_warning", { five_hour: { utilization: 0.55 }, seven_day: { utilization: 0.1 } }),
+    JSON.stringify({ type: "result", subtype: "success", is_error: false, total_cost_usd: 0.2, num_turns: 2, result: "done" })
+  ]).meta;
+  assert.deepEqual(ok.limits, { five_hour: 0.55, seven_day: 0.1 });
+  assert.equal(ok.limit_rejected, undefined);
+  const refused = parseClaude([
+    ev("rejected", { five_hour: { utilization: 0.98 }, weekly_model: { utilization: 1 } }),
+    JSON.stringify({ type: "result", subtype: "success", is_error: true, terminal_reason: "api_error", api_error_status: 429, api_error: "usage_limit_reached", total_cost_usd: 0, num_turns: 1, result: "limit" })
+  ]).meta;
+  assert.equal(refused.limit_rejected, true);
+  assert.equal(refused.limit_resets_at, 1797940800);
+  assert.equal(refused.api_error, "usage_limit_reached");
+  const overloaded = parseClaude([JSON.stringify({ type: "result", subtype: "success", is_error: true, terminal_reason: "api_error", api_error_status: 529, result: "x" })]).meta;
+  assert.equal(overloaded.api_error, "529");
+  assert.equal(overloaded.limit_rejected, undefined);
 });
 
 test("codex: skill read via sed", () => {

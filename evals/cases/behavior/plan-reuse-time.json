@@ -1,6 +1,7 @@
 {
   "name": "plan-reuse-time",
   "split": "train",
+  "tier": "heavy",
   "harness": [
     "claude",
     "codex"

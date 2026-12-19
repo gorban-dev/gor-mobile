@@ -27,6 +27,17 @@ export function changedFiles(workdir) {
     .sort();
 }
 
+// True once the events settle every grader of a routing case. Codex has no
+// turn cap: without this stop a routing prompt runs the whole task it names.
+export function routingDecided(graders, events) {
+  return graders.length > 0 && graders.every((g) => {
+    const [name, arg] = Object.entries(g)[0];
+    if (name === "first_skill") return events.some(isSkill);
+    if (name === "no_skill") return events.some((e) => isSkill(e) && re(arg.matching).test(bare(e.name)));
+    return false;
+  });
+}
+
 const GRADERS = {
   first_skill: ({ events }, { any_of }) => {
     const s = events.find(isSkill);

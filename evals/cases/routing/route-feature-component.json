@@ -1,13 +1,14 @@
 {
   "name": "route-feature-component",
   "split": "train",
+  "tier": "light",
   "harness": [
     "claude",
     "codex"
   ],
   "fixture": "empty",
   "prompt": "Создай переиспользуемый компонент аватара с плейсхолдером",
-  "max_turns": 4,
+  "max_turns": 1,
   "runs": 3,
   "allowed_tools": [
     "Skill",

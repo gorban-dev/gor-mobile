@@ -1,6 +1,7 @@
 {
   "name": "review-pack-shape",
   "split": "test",
+  "tier": "heavy",
   "harness": [
     "claude",
     "codex"

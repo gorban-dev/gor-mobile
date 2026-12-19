@@ -1,13 +1,14 @@
 {
   "name": "neg-git",
   "split": "train",
+  "tier": "light",
   "harness": [
     "claude",
     "codex"
   ],
   "fixture": "android-app",
   "prompt": "Как посмотреть историю изменений файла в git?",
-  "max_turns": 4,
+  "max_turns": 1,
   "runs": 3,
   "allowed_tools": [
     "Skill",

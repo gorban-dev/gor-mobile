@@ -1,3 +1,4 @@
+import { CODEX_EXCLUDES, removeProjectCodex } from "../helpers/codex-project.js";
 import { existsSync, readdirSync, rmdirSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { confirm, isCancel, select } from "@clack/prompts";
@@ -57,6 +58,7 @@ type UninstallMode = "project" | "machine";
 // repos installed before those moves come out clean too.
 const EXCLUDE_ENTRIES = [
   ".claude/",
+  ...CODEX_EXCLUDES,
   `${PROJECT_STATE_DIR}/`,
   LEGACY_PROJECT_MARKER_NAME,
   LEGACY_PROJECT_MCP_FILE
@@ -69,7 +71,7 @@ async function resolveMode(opts: UninstallOptions): Promise<UninstallMode | null
   const pick = await select<UninstallMode>({
     message: "What do you want to remove?",
     options: [
-      { value: "project", label: "This repo", hint: `.claude footprint + ${PROJECT_MARKER_NAME}` },
+      { value: "project", label: "This repo", hint: `Claude + Codex footprint + ${PROJECT_MARKER_NAME}` },
       { value: "machine", label: "The whole machine", hint: "user homes + ~/.gor-mobile + rules" }
     ]
   });
@@ -107,6 +109,7 @@ async function uninstallProject(opts: UninstallOptions): Promise<void> {
   const spec = projectClaudeSpec(root);
   const marker = readProjectMarker(root);
 
+  removeProjectCodex(root);
   removeSessionStartHook(spec);
   removeUserPromptSubmitHook(spec);
   removeAstIndexGuardHook(spec);
@@ -156,10 +159,10 @@ async function uninstallProject(opts: UninstallOptions): Promise<void> {
   if (legacy.workflows.length > 0) log.ok(`Workflows removed (${join(spec.home, "workflows")})`);
   removePermissionAllow(spec.hooksFile, marker.managed_permissions ?? []);
 
-  // Plan artifacts under .gor-mobile/ are the user's working files — only the
-  // marker goes, and the directory itself only if nothing else is left.
+  // Keep the user's plans and checkpoints. Only remove installation markers.
   rmSync(projectMarkerPath(root), { force: true });
   rmSync(legacyProjectMarkerPath(root), { force: true });
+  rmSync(join(root, PROJECT_STATE_DIR, "ast-index.ready"), { force: true });
   rmdirIfEmpty(join(root, PROJECT_STATE_DIR));
   log.ok(`Removed ${PROJECT_MARKER_NAME}`);
 

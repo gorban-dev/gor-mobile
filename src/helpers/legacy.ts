@@ -17,7 +17,7 @@ export interface LegacyFinding {
 
 // v0.1.x–v0.2.x installed the Claude footprint globally (~/.claude). The new
 // model keeps only the status line there, so ANY of these is a legacy install.
-// Codex is intentionally excluded: its user-level layout is still current.
+// The Codex migration runs separately during setup, init and repair.
 export function legacyClaudeFootprint(): LegacyFinding[] {
   const findings: LegacyFinding[] = [];
   if (existsSync(CLAUDE_SKILLS_DIR)) {

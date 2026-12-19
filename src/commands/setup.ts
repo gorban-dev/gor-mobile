@@ -16,10 +16,9 @@ import {
   androidCliInstallSupported,
   ensureAndroidCliCurrent,
   installAndroidCli,
-  installAndroidCliViaBrew,
-  runAndroidInit
+  installAndroidCliViaBrew
 } from "../helpers/android-cli.js";
-import { writeManagedSection } from "../helpers/claude-md-section.js";
+import { removeLegacyCodexWorkflow, setupSuperpowers } from "../helpers/codex-project.js";
 import { codexMcpState, installCodexDevKnowledgeMcp } from "../helpers/codex-mcp.js";
 import { androidCliPath, which } from "../helpers/deps.js";
 import {
@@ -42,9 +41,7 @@ import {
 } from "../helpers/dev-knowledge.js";
 import {
   copyHookTemplates,
-  installAgents,
-  installSddScripts,
-  installSkills
+  installSddScripts
 } from "../helpers/install-assets.js";
 import { legacyClaudeFootprint } from "../helpers/legacy.js";
 import {
@@ -53,17 +50,12 @@ import {
   readManifest,
   saveConfig
 } from "../helpers/rules-pack.js";
-import {
-  installAstIndexGuardHook,
-  installSessionStartHook,
-  installUserPromptSubmitHook
-} from "../helpers/settings-merge.js";
 import { installStatusLine, statusLineState } from "../helpers/settings-statusline.js";
 import {
   codexStatusLineState,
   installCodexStatusLine
 } from "../helpers/codex-statusline.js";
-import { TARGETS, agentHomeExists, parseTargetFlag, type TargetSpec } from "../targets.js";
+import { agentHomeExists, parseTargetFlag } from "../targets.js";
 import { renderBanner } from "../ui/banner.js";
 import { confirmStep, textPrompt } from "../ui/confirm-step.js";
 import { log } from "../ui/log.js";
@@ -96,7 +88,7 @@ function dryLog(msg: string): void {
   console.log(`    ${pc.dim("[dry-run]")} ${msg}`);
 }
 
-/** Codex is the only agent installed at user level. Claude goes per-project. */
+/** Only machine integrations are configured here. */
 function shouldInstallCodex(target?: string): boolean {
   if (target) return parseTargetFlag(target).includes("codex");
   return agentHomeExists("codex");
@@ -122,7 +114,8 @@ async function stepDeps(): Promise<void> {
   const required: Array<[string, string | null]> = [
     ["git", which("git")],
     ["curl", which("curl")],
-    ["node", which("node")]
+    ["node", which("node")],
+    ["jq", which("jq")]
   ];
   const missing: string[] = [];
   let i = 0;
@@ -136,9 +129,6 @@ async function stepDeps(): Promise<void> {
   }
   if (missing.length > 0) {
     throw new Error(`Install missing deps first: ${missing.join(", ")}`);
-  }
-  if (!which("jq")) {
-    log.warn("jq not found — status line and the ast-index guard hook need it (brew install jq)");
   }
 }
 
@@ -371,43 +361,15 @@ async function stepDocSources(ctx: SetupCtx): Promise<void> {
   if (!key && !ctx.opts.yes) await offerDevKnowledgeLinks();
 }
 
-// Full user-level install for Codex — hooks, skills, agents, AGENTS.md section,
-// stock android-cli skill, status line. This layout is unchanged from < v0.3.0
-// because Codex has no project-scoped config to migrate into.
 async function stepCodex(ctx: SetupCtx): Promise<void> {
   if (!ctx.installCodex) return;
-  const target = TARGETS.codex;
-  sectionHeader(7, 7, "Codex integration (user-level)");
-
+  sectionHeader(7, 7, "Codex machine settings");
   if (ctx.opts.dryRun) {
-    dryLog(`merge SessionStart + UserPromptSubmit + PreToolUse → ${target.hooksFile}`);
-    dryLog(`install skills → ${target.skillsDir}`);
-    dryLog(`install agents (${target.agentFormat}) → ${target.agentsDir}`);
-    dryLog(`write managed section → ${target.instructionsFile}`);
-    dryLog("android init (stock android-cli skill)");
-    dryLog("status line: tui.status_line in config.toml");
+    dryLog("remove legacy global gor-mobile workflow, install global Superpowers and offer status line");
     return;
   }
-
-  installSessionStartHook(target);
-  installUserPromptSubmitHook(target);
-  installAstIndexGuardHook(target);
-  log.ok(`Hooks merged → ${target.hooksFile}`);
-
-  const skills = installSkills(target);
-  log.ok(`${skills.installed.length} gor-mobile-* skills → ${target.skillsDir}`);
-  const agents = installAgents(target);
-  log.ok(`${agents.length} review agents → ${target.agentsDir}`);
-
-  writeManagedSection(target.instructionsFile, join(gorMobileRoot(), "templates", target.instructionsSnippet));
-  log.ok(`Managed section → ${target.instructionsFile}`);
-
-  const androidRes = await runAndroidInit(target);
-  if (androidRes.ran && androidRes.skillInstalled) {
-    log.ok(`android-cli skill → ${target.skillsDir}/android-cli/`);
-  } else if (!androidRes.ran) {
-    log.warn("android CLI not on PATH — skipped android init");
-  }
+  await setupSuperpowers();
+  removeLegacyCodexWorkflow();
 
   if (!ctx.opts.yes && isTuiOn()) {
     const st = codexStatusLineState();
@@ -441,7 +403,7 @@ export async function cmdSetup(opts: SetupOptions = {}): Promise<void> {
     "Clone the rules pack + hook scripts into ~/.gor-mobile/.",
     "Optionally install a Claude status line.",
     "Connect Google's Developer Knowledge MCP docs source.",
-    "Install the Codex workflow (user-level) if Codex is present."
+    "Set up global Superpowers for Codex. Gor Mobile is project-only."
   ]) {
     console.log(`    ${pc.dim("•")} ${b}`);
   }

@@ -6,6 +6,7 @@
 # Builds the old CLI from the v0.4.5 tag in a throwaway worktree (dist/ is
 # committed there, node_modules is symlinked from this checkout).
 set -uo pipefail
+unset CODEX_HOME CLAUDE_CONFIG_DIR GOR_MOBILE_ROOT
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$ROOT"
 CUR="$(node -p 'require("./package.json").version')"

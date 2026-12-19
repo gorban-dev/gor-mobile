@@ -295,8 +295,7 @@ export interface ProjectAndroidSkillResult {
  * Project-scoped android-cli skill: `android init` drops the stock skill into
  * agent HOMES (~/.claude, ~/.codex). For the per-project Claude layout we copy
  * that skill into <repo>/.claude/skills and remove the Claude-home copy, so the
- * global footprint stays empty. The Codex-home copy is left intact (Codex is
- * still user-level).
+ * global footprint stays empty. Google manages its own stock Codex copy separately.
  */
 export async function provisionProjectAndroidSkill(
   projectSkillsDir: string

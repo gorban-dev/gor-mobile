@@ -66,18 +66,6 @@ Two consequences worth stating outright:
   "can this be made `internal` / deleted?" that is exactly right. For "how many
   call sites are there?" it undercounts by every in-file call.
 
-### Before searching: ensure the project is initialized
-
-If the current working directory looks like an Android repo
-(`build.gradle.kts`, `settings.gradle.kts`, or `build.gradle` is
-present) and `.claude/rules/ast-index.md` does NOT exist in that repo,
-invoke the upstream slash command `/ast-index:initialize-android`
-BEFORE running any `ast-index` queries. That command writes the
-project-local `.claude/` files and runs the initial `ast-index rebuild`.
-
-gor-mobile itself never writes to a project's `.claude/` — this is the
-upstream plugin's responsibility.
-
 ### If the `ast-index` CLI is missing
 
 If `ast-index` is not in `PATH`:
@@ -86,7 +74,7 @@ If `ast-index` is not in `PATH`:
    `brew tap defendend/ast-index && brew install ast-index`
    (or see https://github.com/defendend/Claude-ast-index-search for
    non-brew install options).
-2. Fall back to `Grep` / `Read` for this session; do not block on the
+2. Fall back to text search and file reads for this session; do not block on the
    install.
 
 <!-- END gor-mobile overlay -->

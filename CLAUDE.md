@@ -33,34 +33,19 @@ CLI implementation:
 into. `TargetSpec` resolves every per-agent path/format; helpers and commands
 take a `TargetSpec` instead of hardcoding `CLAUDE_*`. Since v0.3.0 a spec also
 carries a `scope` (`"user" | "project"`). The two static `TARGETS` entries are
-user-scoped; `projectClaudeSpec(root)` builds a project-scoped Claude spec
-rooted at `<repo>/.claude` (hooks → `settings.local.json`, no
-`instructionsFile`, no status line). `init`/`repair`/`doctor`/`uninstall`
-resolve scope by command mode (machine vs project) — there is no `--target`
-flag on them anymore; only `setup` takes `--target codex` (Codex is the sole
-user-level agent target left).
+user-scoped for machine settings and legacy cleanup. Use
+`projectClaudeSpec(root)` and `projectCodexSpec(root)` for project installs.
 
-Layout per scope:
+| Concern | Claude Code | Codex |
+|---|---|---|
+| Hooks | `.claude/settings.local.json` | `.codex/hooks.json` |
+| Skills | `.claude/skills/gor-mobile-*/SKILL.md` | `.agents/skills/gor-mobile-*/SKILL.md` |
+| Agents | `.claude/agents/*.md` | `.codex/agents/*.toml` |
+| Superpowers override | `.claude/settings.local.json` | `.codex/config.toml` |
 
-| Concern | Claude — **project** (`<repo>/.claude/`) | Codex — user (`~/.codex/`, `$CODEX_HOME`) |
-|---------|------------------------------------------|--------------------------------------------|
-| Hooks | `settings.local.json` `hooks` (not committed) | `hooks.json` (same JSON schema) |
-| Skills | `skills/gor-mobile-*/SKILL.md` | `skills/gor-mobile-*/SKILL.md` (cross-compatible) |
-| Agents | `agents/*.md` (`templates/agents/`) | `agents/*.toml` (`templates/agents-codex/`) |
-| Instructions | injected by SessionStart hook (no file) | `AGENTS.md` managed section (same markers) |
-| Plugins | `settings.local.json` `enabledPlugins` (superpowers off) | — |
-| Status line | — (user-level, `setup` only) | `config.toml` `[tui].status_line` (built-in items) |
-| MCP | `~/.claude.json` → `projects["<repo>"].mcpServers` (local scope) | `config.toml` `[mcp_servers.*]` |
-| Marker | `<repo>/.gor-mobile/marker.json` (platform, version) | — |
-
-The shared hook scripts (`~/.gor-mobile/templates/`) are target-neutral;
-`session-start-hook.sh` reads its skills folder from `GORM_SKILLS_DIR` when the
-Codex hook command sets it (always-on), and otherwise (bare command = Claude
-project mode) walks up from cwd to the `.gor-mobile/marker.json` marker (the
-pre-0.3.5 root `.gor-mobile.json` is still recognized) and injects
-from `<repo>/.claude/skills`. `android init` is run bare; `init` moves the stock
-skill into `<repo>/.claude/skills` (Claude) and `setup` leaves Codex's home
-copy.
+Both clients require a project marker. Shared scripts in
+`~/.gor-mobile/templates/` select the Codex pointers when `GORM_CODEX=1`.
+Codex status line, MCP and the original Superpowers plugin remain user-scoped.
 
 ## Release (critical)
 
@@ -82,13 +67,15 @@ Release procedure:
 **Do not bump the tag without bumping both constants — the wizard will show
 the old version in `gor-mobile version`.**
 
-## Templates (`templates/` → `~/.claude/` and `~/.codex/`)
+## Project templates (`templates/`)
 
 Files from `templates/agents/` (Claude `.md`), `templates/agents-codex/`
 (Codex `.toml`), `templates/skills/`, `templates/overlays/`,
 `templates/session-start-hook.sh`, `templates/user-prompt-submit-hook.sh`
-are copied by the wizard into the chosen target's home (or
-`~/.gor-mobile/templates/` for the shared hook scripts).
+are installed per project, with shared hook scripts under
+`~/.gor-mobile/templates/`. Keep client-specific instructions in
+`templates/overlays/{claude,codex}/<skill>.md`. The installer appends these
+after the shared overlay.
 `templates/banner.txt` is read at runtime for the `init` banner.
 The Codex agent TOMLs carry the reviewer prose verbatim in
 `developer_instructions`; keep them in sync with `templates/agents/*.md`.
@@ -125,8 +112,8 @@ When adding a new CLI command (`src/commands/foo.ts`):
 3. Update the "Commands" section in `README.md`.
 
 When adding a new slash command or agent template (`templates/agents/foo.md`):
-1. Use the `Task(subagent_type=..., model="sonnet"|"opus")` pattern from
-   overlays when delegating.
+1. Use the active client's delegation tools. Describe task complexity and risk.
+   Leave model and reasoning selection to the client.
 2. Update any references in `README.md` and `templates/session-start-hook.sh`.
 3. Confirm `src/commands/uninstall.ts` will remove it (prefix match on
    `gor-mobile-*` handles most cases).
@@ -139,7 +126,8 @@ When adding a new slash command or agent template (`templates/agents/foo.md`):
 
 ## Tests
 
-`npm test` runs 6 bash scripts (hooks idempotency, status line, ast-index
+`npm test` runs 7 bash suites (Codex project isolation, client-specific planning and
+cross-review, hooks idempotency, status line, ast-index
 guard, session-start compaction, init dir gate, 0.4.5→0.5.0 upgrade via
 repair and uninstall against the `v0.4.5` tag). Beyond that, verify by running:
 

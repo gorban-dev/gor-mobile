@@ -51,7 +51,9 @@ verification pass that conflates them can spend an hour in the wrong binary.
 Before calling anything on-device verified:
 
 1. **The build actually ran.** Judge it by the marker in the log —
-   `BUILD SUCCESSFUL` (gradle) / `BUILD SUCCEEDED` (xcodebuild) — never by an
+   `BUILD SUCCESSFUL` (gradle; for `android run <ref>` / `android build` the
+   log is the file printed as `Build log: <path>`) / `BUILD SUCCEEDED`
+   (xcodebuild) — never by an
    exit code, and never from a chained command (`build … ; echo`,
    `build … | grep`): a composite reports its LAST element. An xcodebuild run
    whose destination fails to resolve prints neither marker and can still
@@ -85,9 +87,10 @@ lines, XML attributes) and must be labeled as literal counts.
 For Android/Kotlin targets, the `android` CLI is the primary tool for
 this phase. Invoke `[[gor-mobile-using-android-cli]]` to get the
 phase→command map. That bridge skill is authoritative for Android
-device ops, replacing direct `adb` / `./gradlew` invocations — with the two
-exceptions it names, where the CLI has no command at all: **gestures**
-(`android screen resolve` prints the coordinates, `adb shell input` performs
-the tap) and **device-state reads** (`adb shell dumpsys`, `adb logcat`).
+device ops, replacing direct `adb` / `./gradlew` invocations: gestures are
+`android input` selectors, Compose previews are `android preview render`. adb
+stays for the two exceptions the skill names: **device-state reads** (`adb
+shell dumpsys`, `adb logcat`) and the coordinate fallback for a node no
+selector can reach.
 
 <!-- END gor-mobile overlay -->

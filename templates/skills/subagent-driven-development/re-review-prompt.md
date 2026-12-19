@@ -11,8 +11,6 @@ and that the fix itself broke nothing.
 ```
 Subagent:
   description: "Re-review Task N fix round R"
-  model: [MODEL — small fix rounds take the cheap tier, default mid tier;
-         see the skill's Model Selection]
   prompt: |
     You are re-reviewing one task's fix round. A previous review produced
     findings; an implementer has attempted to fix them. Your job is to
@@ -95,8 +93,6 @@ Subagent:
 ```
 
 **Placeholders:**
-- `[MODEL]` — reviewer tier per the skill's Model Selection; scoped
-  re-reviews of small fixes take the cheap tier
 - `[BRIEF_PATH]` — the task's brief file (same as the implementer received)
 - `[FINDINGS]` — the open findings, copied verbatim, one per bullet
 - `[REPORT_PATH]` — the implementer's report file; fix rounds append to it

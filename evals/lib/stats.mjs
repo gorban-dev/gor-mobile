@@ -24,7 +24,8 @@ function mulberry32(seed) {
   };
 }
 
-const mean = (xs) => (xs.length ? xs.reduce((s, x) => s + x, 0) / xs.length : 0);
+export const mean = (xs) => (xs.length ? xs.reduce((s, x) => s + x, 0) / xs.length : 0);
+export const median = (xs) => { const s = [...xs].sort((a, b) => a - b); const m = s.length >> 1; return s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2; };
 
 export function pairedDelta(rates, a, b, { seed = 1, iters = 2000 } = {}) {
   const d = [...rates.values()].filter((c) => a in c && b in c).map((c) => c[b] - c[a]);

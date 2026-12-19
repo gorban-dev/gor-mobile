@@ -27,12 +27,12 @@ cwd="$(jqr '.cwd')"
 root=""
 dir="$cwd"
 while [[ -n "$dir" && "$dir" != "/" ]]; do
-    if [[ -e "$dir/.git" || -d "$dir/.claude" ]]; then root="$dir"; break; fi
+    if [[ -e "$dir/.git" || -d "$dir/.claude" || -f "$dir/.gor-mobile/marker.json" ]]; then root="$dir"; break; fi
     prev="$dir"
     dir="$(dirname "$dir")"
     [[ "$dir" == "$prev" ]] && exit 0
 done
-[[ -n "$root" && -f "$root/.claude/rules/ast-index.md" ]] || exit 0
+[[ -n "$root" && ( -f "$root/.claude/rules/ast-index.md" || -f "$root/.gor-mobile/ast-index.ready" ) ]] || exit 0
 
 # The redirect is only honest when the ast-index CLI actually exists —
 # marker present but binary gone must fail open, matching the overlay's

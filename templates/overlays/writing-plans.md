@@ -196,7 +196,7 @@ Debounce → none`). A task that only edits existing code carries no line. The
 line is the evidence that the ladder ran: without it the reviewer cannot tell
 a rung-6 helper from a duplicate of one that already exists.
 
-### Self-Review gate — the plan's own claims are executed, not asserted (MANDATORY)
+### Self-review of plan assumptions
 
 The body's Self-Review (steps 1-6) is the only reviewer this plan gets: there
 is no separate plan-review agent, and the executor treats the plan as ground
@@ -204,7 +204,7 @@ truth — an implementer follows a step literally and reports broken code when
 the step is what is broken. Run all six steps before the handoff. Steps 4-6
 are where an Android/KMM plan actually fails:
 
-- **Verification commands are RUN, on the clean tree, before the plan ships.**
+- **Check commands against the clean tree when execution is permitted.**
   Gradle: `./gradlew <exact task>` — the real module path, not a guess.
   Deploy: the pipeline from `[[gor-mobile-using-android-cli]]` (gradle build →
   `android describe` → `android run --apks <path>`) — never an invented flag:
@@ -236,10 +236,8 @@ are where an Android/KMM plan actually fails:
   rung 2. A candidate with no line is a plan defect, like a layer task with
   no `Conforms to:`.
 
-A verification command written from memory of the toolchain, or copied from
-an older plan without running it here, is not a verification step: every
-command in the plan has been executed once on this repository, or it is not
-in the plan.
+In read-only planning, defer builds and deployment until approval. Label
+pending checks explicitly. Never claim a command passed without running it.
 
 ### Decomposition: sealed / enum + exhaustive `when` is compile-coupled
 
@@ -251,58 +249,5 @@ sequence tasks so each one still compiles on its own. Splitting "add the
 subtype" and "handle it in the `when`" across separate tasks forces the
 executor out of its allowed-paths to keep the build green, breaking the
 "every task compiles" invariant.
-
-### Execution Handoff — the clear-context seam (MANDATORY)
-
-The body's Execution Handoff points here. The plan→execute boundary is the
-cleanest point to shed context — spec, plan, and checkpoint on disk are
-complete ground truth; the planning transcript is dead weight — so **every**
-plan exits through a handoff that offers clearing.
-
-1. **Write the initial checkpoint** — unconditionally, first — to
-   `.gor-mobile/state/<plan-basename>/progress.md` (a directory named after
-   the plan file's basename; `mkdir -p` it — execution skills use the same
-   directory for task briefs, reports, and review packages). Seed it with:
-   - `Spec:` and `Plan:` — the two file paths.
-   - A task table with every task `pending`.
-   - `Next action:` — Task 1, plus the execution mode copied from the plan
-     header's `**Execution mode:**` line.
-   Execution fills in decisions/deviations/touched-files later. This must be
-   on disk BEFORE the handoff: when the user picks the clear option, you do
-   not get another turn.
-2. **Hand off through plan mode** (primary path). Call `EnterPlanMode` (skip
-   if already in plan mode), then `ExitPlanMode`. Its plan argument is the
-   **handoff card**, not the full plan: goal (one line), `Spec:` / `Plan:` /
-   `Checkpoint:` file paths, task count, execution mode. The approval dialog's
-   first option — "Yes, clear context …" (enabled per-repo by `gor-mobile
-   init` via `showClearContextOnPlanAccept`) — makes the harness clear the
-   planning context exactly once and restart; the SessionStart hook (source
-   `clear`, fresh checkpoint) rehydrates and execution starts with the
-   sub-skill named in the plan header —
-   `[[gor-mobile-subagent-driven-development]]` or
-   `[[gor-mobile-executing-plans]]`. A plain
-   "Yes" → same execution, this session, no clearing. "No, keep planning" →
-   back to editing.
-3. **Fallback — no plan-mode tools available** (tool absent or the call is
-   refused): show the same choice as a two-option AskUserQuestion dialog —
-   "Clear context & execute (recommended): you run `/clear`, the checkpoint
-   rehydrates execution at Task 1" / "Execute without clearing". If clear is
-   chosen, reply with exactly one line — "Checkpoint written — run `/clear`
-   now; execution resumes at Task 1 after rehydration." — and END YOUR TURN
-   (you cannot clear context yourself).
-4. **Codex:** no plan mode and no AskUserQuestion — ask the same two options
-   as a plain-text numbered question, then stop and wait; the clear analogue
-   is `/compact`.
-
-**If the whole session ran in user-initiated plan mode:** files are not
-writable before approval — skip step 1, put the full plan text (not the card)
-into `ExitPlanMode`, and make writing the plan file + checkpoint the plan's
-step 0, executed first thing after the handoff lands (post-clear the seeded
-plan text carries everything needed to do that).
-
-Ending planning with prose, or skipping the handoff because the plan "looks
-short", removes the user's choice: checkpoint first, then the plan-approval
-dialog (or its fallback) on every plan — the user decides whether to clear,
-not you.
 
 <!-- END gor-mobile overlay -->

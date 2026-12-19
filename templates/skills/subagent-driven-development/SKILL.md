@@ -29,7 +29,7 @@ dependency chain, tell the user and let them choose; never switch skills
 silently.
 
 **vs. Executing Plans:**
-- Fresh subagent per task: a bounded prompt, a cheaper model, no context
+- Fresh subagent per task: a bounded prompt, no context
   growth in the controller
 - Review after each task with a bounded fix loop
 - More dispatches, so more first-request tokens; the gain is isolation and
@@ -51,14 +51,14 @@ digraph process {
         "Dispatch combined reviewer subagent (./combined-review-prompt.md)" [shape=box];
         "Both sections clean (spec compliance + code quality)?" [shape=diamond];
         "Fix loop: implementer fixes findings (round R of 5)" [shape=box];
-        "Mark task complete in TodoWrite" [shape=box];
+        "Mark task complete in task list" [shape=box];
     }
 
-    "Setup: workspace (scripts/sdd-workspace), read plan once, create TodoWrite" [shape=box];
+    "Setup: workspace (scripts/sdd-workspace), read plan once, create task list" [shape=box];
     "More tasks remain?" [shape=diamond];
     "Final full-implementation review via superpowers:requesting-code-review" [shape=box style=filled fillcolor=lightgreen];
 
-    "Setup: workspace (scripts/sdd-workspace), read plan once, create TodoWrite" -> "Dispatch implementer subagent (./implementer-prompt.md)";
+    "Setup: workspace (scripts/sdd-workspace), read plan once, create task list" -> "Dispatch implementer subagent (./implementer-prompt.md)";
     "Dispatch implementer subagent (./implementer-prompt.md)" -> "Implementer returns NEEDS_CONTEXT?";
     "Implementer returns NEEDS_CONTEXT?" -> "Answer the question, provide context" [label="yes"];
     "Answer the question, provide context" -> "Dispatch implementer subagent (./implementer-prompt.md)";
@@ -68,27 +68,19 @@ digraph process {
     "Dispatch combined reviewer subagent (./combined-review-prompt.md)" -> "Both sections clean (spec compliance + code quality)?";
     "Both sections clean (spec compliance + code quality)?" -> "Fix loop: implementer fixes findings (round R of 5)" [label="no"];
     "Fix loop: implementer fixes findings (round R of 5)" -> "Both sections clean (spec compliance + code quality)?" [label="scoped re-review (./re-review-prompt.md)"];
-    "Both sections clean (spec compliance + code quality)?" -> "Mark task complete in TodoWrite" [label="yes"];
-    "Mark task complete in TodoWrite" -> "More tasks remain?";
+    "Both sections clean (spec compliance + code quality)?" -> "Mark task complete in task list" [label="yes"];
+    "Mark task complete in task list" -> "More tasks remain?";
     "More tasks remain?" -> "Dispatch implementer subagent (./implementer-prompt.md)" [label="yes"];
     "More tasks remain?" -> "Final full-implementation review via superpowers:requesting-code-review" [label="no"];
 }
 ```
 
-## Model Selection
+## Task complexity
 
-Use the least powerful model that can handle each role to conserve cost and increase speed.
-
-**Mechanical implementation tasks** (isolated functions, clear specs, 1-2 files): use a fast, cheap model. Most implementation tasks are mechanical when the plan is well-specified.
-
-**Integration and judgment tasks** (multi-file coordination, pattern matching, debugging): use a standard model.
-
-**Architecture, design, and review tasks**: use the most capable available model.
-
-**Task complexity signals:**
-- Touches 1-2 files with a complete spec → cheap model
-- Touches multiple files with integration concerns → standard model
-- Requires design judgment or broad codebase understanding → most capable model
+Apply the harness selection policy in `gor-mobile-using-superpowers`.
+State whether the brief describes an isolated edit, integration across
+components, or a decision with significant risk. Include the reason when
+a failure changes that assessment. Keep the same verification criteria.
 
 ## Dispatching a Task
 
@@ -157,12 +149,12 @@ Implementer subagents report one of four statuses. Handle each appropriately:
 **NEEDS_CONTEXT:** The implementer needs information that wasn't provided. Provide the missing context and re-dispatch.
 
 **BLOCKED:** The implementer cannot complete the task. Assess the blocker:
-1. If it's a context problem, provide more context and re-dispatch with the same model
-2. If the task requires more reasoning, re-dispatch with a more capable model
+1. If it's a context problem, provide more context and resume the implementer
+2. If the task requires more reasoning, explain the unresolved reasoning and reassess complexity
 3. If the task is too large, break it into smaller pieces
 4. If the plan itself is wrong, escalate to the human
 
-**Never** ignore an escalation or force the same model to retry without changes. If the implementer said it's stuck, something needs to change.
+**Never** ignore an escalation or retry without changes. If the implementer said it's stuck, something needs to change.
 
 ## The Fix Loop
 
@@ -188,12 +180,11 @@ subagent, dispatch a fresh implementer carrying the brief path, the
 report-file path, and the findings — the report file is the persistent
 memory either way.
 
-**Rounds 4-5 — dispatch a fresh implementer on a more capable model**, with
+**Rounds 4-5 — dispatch a fresh implementer**, with
 the brief path, the report-file path, the open findings, and this framing:
 "A prior implementer attempted this task [N] times; you own it now. Read
 the report file for what was tried." A loop that survives three resumes
-usually means the implementer cannot see its own problem — fresh eyes and
-a capability bump in one move.
+usually means the implementer cannot see its own problem — give the fresh implementer the failed approaches and evidence.
 
 **Every round ends with a scoped re-review** — snapshot after the fix and
 run `scripts/review-package PLAN_FILE FIX_BASE HEAD` (FIX_BASE = the
@@ -262,7 +253,7 @@ You: I'm using Subagent-Driven Development to execute this plan.
 
 [Resolve workspace: scripts/sdd-workspace docs/plans/feature-plan.md]
 [Read plan file once, note context and constraints]
-[Create TodoWrite with all tasks]
+[Create task list with all tasks]
 
 Task 1: Hook installation script
 
@@ -319,7 +310,7 @@ Re-reviewer: Missing progress reporting — ADDRESSED (src/recovery.js:41).
 ...
 
 [After all tasks]
-[Skill(requesting-code-review): deep reviewer + Codex pass over the whole diff]
+[gor-mobile-requesting-code-review: final review and cross-review of the whole diff]
 Final review: All requirements met, ready to merge
 
 Done!
@@ -384,7 +375,7 @@ Done!
 
 **If reviewer finds issues:**
 - Enter The Fix Loop (above): fix round + scoped re-review, five rounds max
-- Rounds 1-3 resume the implementer; rounds 4-5 fresh implementer, tier up
+- Rounds 1-3 resume the implementer; rounds 4-5 fresh implementer with failure history
 - At the cap the breaker adjudicates: park with ruling or BLOCKED to human
 - Never loop past the cap, never adjudicate before it, never skip the
   scoped re-review

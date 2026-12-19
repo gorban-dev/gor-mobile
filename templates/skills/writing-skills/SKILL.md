@@ -591,7 +591,7 @@ Deploying untested skills = deploying untested code. It's a violation of quality
 
 ## Skill Creation Checklist
 
-**IMPORTANT: Use TodoWrite to create todos for EACH checklist item below.**
+**IMPORTANT: Create a task for EACH checklist item below.**
 
 **Baseline Phase - Observe the Failure:**
 - [ ] Create pressure scenarios (3+ combined pressures for discipline skills)

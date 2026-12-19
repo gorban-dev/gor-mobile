@@ -38,12 +38,14 @@ nothing was committed. Try in order and store the result as `<BASE_REF>`:
 - `main`, then `master`.
 - If none resolve, ask the user for the base branch.
 
-**Skip the review when the diff is empty:** `git diff --quiet <BASE_REF>`
-exiting 0 means there is nothing to review yet — do not spend a dispatch.
+Check both `git diff <BASE_REF>` and `git ls-files --others --exclude-standard`.
+Untracked work is absent from the first command. Review new files in scope
+even when the tracked diff is empty. Skip only when both checks succeed
+and neither contains any in-scope change.
 
 **2. Dispatch code-reviewer subagent:**
 
-Use Task tool with superpowers:code-reviewer type, fill template at `code-reviewer.md`
+Use the native superpowers:code-reviewer role with `code-reviewer.md`. Follow the installed cross-review instructions for the second pass.
 
 **Placeholders:**
 - `{WHAT_WAS_IMPLEMENTED}` - What you just built
@@ -65,7 +67,8 @@ Use Task tool with superpowers:code-reviewer type, fill template at `code-review
 You: Let me request code review before proceeding.
 
 BASE_REF=$(git symbolic-ref refs/remotes/origin/HEAD | sed 's#refs/remotes/origin/##')
-git diff --quiet "$BASE_REF" || echo "changes to review"
+git diff --stat "$BASE_REF"
+git ls-files --others --exclude-standard
 
 [Dispatch superpowers:code-reviewer subagent]
   WHAT_WAS_IMPLEMENTED: Verification and repair functions for conversation index
@@ -107,4 +110,4 @@ You: [Fix progress indicators]
 - Show code/tests that prove it works
 - Request clarification
 
-See template at: requesting-code-review/code-reviewer.md
+See the adjacent `code-reviewer.md` template.

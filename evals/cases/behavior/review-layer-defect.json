@@ -1,6 +1,7 @@
 {
   "name": "review-layer-defect",
   "split": "train",
+  "tier": "heavy",
   "harness": [
     "claude",
     "codex"

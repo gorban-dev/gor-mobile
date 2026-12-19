@@ -17,7 +17,8 @@ export async function runAstIndexUpdate(
   root: string
 ): Promise<AstIndexDelta | null> {
   if (!astIndexPath()) return null;
-  if (!existsSync(join(root, ".claude", "rules", "ast-index.md"))) return null;
+  if (!existsSync(join(root, ".claude", "rules", "ast-index.md")) &&
+      !existsSync(join(root, ".gor-mobile", "ast-index.ready"))) return null;
   // Bounded like the bash twin (templates/session-start-hook.sh's watchdog,
   // default 10s): a wedged indexer must not hang `doctor`/`update` forever.
   // `reject: false` means a timeout resolves (not throws) with `exitCode`

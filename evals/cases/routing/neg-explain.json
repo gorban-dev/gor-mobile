@@ -1,13 +1,14 @@
 {
   "name": "neg-explain",
   "split": "test",
+  "tier": "light",
   "harness": [
     "claude",
     "codex"
   ],
   "fixture": "android-app",
   "prompt": "Объясни, что делает GetProfileUseCase",
-  "max_turns": 4,
+  "max_turns": 1,
   "runs": 3,
   "allowed_tools": [
     "Skill",

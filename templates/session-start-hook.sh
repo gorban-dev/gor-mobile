@@ -2,18 +2,18 @@
 # SessionStart hook: inject the gor-mobile-using-superpowers SKILL.md (plus the
 # managed workflow pointers that used to live in CLAUDE.md) as additionalContext.
 #
-# Two modes, disambiguated by GORM_SKILLS_DIR:
-#   - Codex (user-level, always-on): GORM_SKILLS_DIR is set by the hook command;
-#     inject unconditionally from that folder.
-#   - Claude (per-project): GORM_SKILLS_DIR is unset; find the repo root by
-#     walking up from cwd to a .gor-mobile/marker.json marker (pre-0.3.5
-#     installs kept it at .gor-mobile.json). No marker → stay silent (this repo
-#     did not run `gor-mobile init`).
+# Both clients require a project marker. GORM_CODEX selects the Codex layout.
 #
 # The injection is two blocks so the skill-discipline envelope closes on the
 # routing rules — the signal the model anchors on.
 
 set -euo pipefail
+
+# A peer reviewer must never start another workflow or touch session state.
+if [[ -n "${GOR_MOBILE_CROSS_REVIEW:-}" ]]; then
+    printf '{}\n'
+    exit 0
+fi
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
@@ -22,7 +22,7 @@ cwd="$(printf '%s' "$input" | jq -r '.cwd // empty' 2>/dev/null || true)"
 [[ -n "$cwd" ]] || cwd="$PWD"
 src="$(printf '%s' "$input" | jq -r '.source // empty' 2>/dev/null || true)"
 
-# Repo root via the marker walk. Claude mode gates injection on it; both modes
+# Repo root via the marker walk. Both clients
 # use it to locate the .gor-mobile/state checkpoint.
 root=""
 marker=""
@@ -42,19 +42,31 @@ done
 platform=""
 [[ -n "$marker" ]] && platform="$(jq -r '.platform // empty' "$marker" 2>/dev/null || true)"
 
-# The UserPromptSubmit reminder fires once per session (flag keyed by
-# session_id); every session start — startup, compact, clear, resume — re-arms it.
-[[ -n "$root" ]] && rm -f "$root/.gor-mobile/state"/.reminded-* 2>/dev/null || true
-if [[ -n "${GORM_SKILLS_DIR:-}" ]]; then
-    # Codex user-level: always inject.
-    skills_dir="$GORM_SKILLS_DIR"
-else
-    # Claude per-project: no marker → stay silent.
-    if [[ -z "$root" ]]; then
-        printf '{}\n'
-        exit 0
+# Plan mode and diagnostic probes must leave the working tree unchanged.
+planning=""
+if [[ "${GORM_CODEX:-}" == 1 && "$(printf '%s' "$input" | jq -r '.permission_mode // empty' 2>/dev/null || true)" == plan ]]; then
+    planning=1
+fi
+readonly_session="${planning}${GORM_DIAGNOSTIC:-}"
+if [[ -n "$root" && -z "$readonly_session" ]]; then
+    session_id="$(printf '%s' "$input" | jq -r '.session_id // empty' 2>/dev/null || true)"
+    if [[ "$session_id" =~ ^[A-Za-z0-9._-]+$ ]]; then
+        rm -f "$root/.gor-mobile/state/.reminded-$session_id" 2>/dev/null || true
     fi
-    skills_dir="$root/.claude/skills"
+    # Flags of sessions that never came back would pile up, one per session.
+    find "$root/.gor-mobile/state" -maxdepth 1 -name '.reminded-*' -mtime +1 -delete 2>/dev/null || true
+fi
+if [[ -z "$root" ]]; then
+    printf '{}\n'
+    exit 0
+fi
+skills_dir="$root/.claude/skills"
+if [[ "${GORM_CODEX:-}" == 1 ]]; then
+    skills_dir="$root/.agents/skills"
+elif [[ -n "${GORM_SKILLS_DIR:-}" ]]; then
+    # Ignore pre-migration global Codex registrations.
+    printf '{}\n'
+    exit 0
 fi
 
 SKILL_FILE="$skills_dir/gor-mobile-using-superpowers/SKILL.md"
@@ -70,7 +82,7 @@ fi
 # Only reached once we know the hook is actually going to inject something —
 # a repo with the marker but no SKILL_FILE exits above without paying for this.
 ast_index_note=""
-if [[ -n "$root" && -f "$root/.claude/rules/ast-index.md" ]] \
+if [[ -z "$readonly_session" && ( -f "$root/.claude/rules/ast-index.md" || -f "$root/.gor-mobile/ast-index.ready" ) ]] \
     && command -v ast-index >/dev/null 2>&1; then
     # Bound the subprocess: a hang here is worse than an error, since errors
     # are caught below but a hang blocks the session forever. GORM_AST_INDEX_
@@ -170,6 +182,7 @@ content=$(cat "$SKILL_FILE")
 # script by the CLI. Injected here so no file is written into the repo.
 pointers=""
 SNIPPET_FILE="$SCRIPT_DIR/claude-md-snippet.md"
+[[ "${GORM_CODEX:-}" == 1 ]] && SNIPPET_FILE="$SCRIPT_DIR/agents-md-snippet-codex.md"
 [[ -f "$SNIPPET_FILE" ]] && pointers="$(cat "$SNIPPET_FILE")"
 
 if [[ "$platform" == "ios" ]]; then
@@ -207,7 +220,7 @@ fi
 # live and die as one unit while any of them is fresh. Runs before the
 # checkpoint block so a just-pruned checkpoint is never advertised.
 retention_note=""
-if [[ -n "$root" ]]; then
+if [[ -z "$readonly_session" ]]; then
     ttl_days="$(jq -r '.artifact_ttl_days // empty' "$marker" 2>/dev/null || true)"
     [[ "$ttl_days" =~ ^[0-9]+$ ]] || ttl_days=30
     gm="$root/.gor-mobile"
@@ -285,7 +298,7 @@ fi
 # boundaries). If present, point the session at it — strongly after a compact/
 # resume, softly otherwise — so state is rehydrated from disk, not the summary.
 checkpoint_block=""
-if [[ -n "${root:-}" ]]; then
+if [[ -z "$planning" ]]; then
     state_dir="$root/.gor-mobile/state"
     cp_file="$(ls -t "$state_dir"/*/progress.md "$state_dir"/*.progress.md 2>/dev/null | head -1 || true)"
     if [[ -n "$cp_file" ]]; then
@@ -295,7 +308,13 @@ if [[ -n "${root:-}" ]]; then
         # An old checkpoint on an unrelated /clear stays a soft pointer.
         fresh=""
         [[ -n "$(find "$cp_file" -mmin -60 2>/dev/null)" ]] && fresh=1
-        if [[ "$src" == "compact" || "$src" == "resume" ]]; then
+        if [[ "${GORM_CODEX:-}" == 1 ]]; then
+            checkpoint_block="<gor-mobile-resume>
+Possible checkpoint: ${cp_file}
+Use it only if it matches the current task and approved plan. A new request or
+a plan transferred by Codex takes precedence. Compaction never grants approval.
+</gor-mobile-resume>"
+        elif [[ "$src" == "compact" || "$src" == "resume" ]]; then
             checkpoint_block="<gor-mobile-resume>
 You are resuming a gor-mobile session after a compaction. A checkpoint exists at:
   ${cp_file}

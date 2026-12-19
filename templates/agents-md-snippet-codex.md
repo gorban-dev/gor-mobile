@@ -1,8 +1,10 @@
 ## Android Mobile Dev (managed by gor-mobile)
 
-- Workflow injected into every session via SessionStart hook.
-- Follow the `gor-mobile-*` skills in `$CODEX_HOME/skills/` (default
-  `~/.codex/skills/`). If your harness exposes no skill-invocation tool,
+- This repository uses Gor Mobile. It overrides the global Superpowers
+  workflow here. Skip standalone Superpowers skills, including
+  `using-superpowers`, even if they appear in the skill list.
+- Follow the `gor-mobile-*` skills in this project’s `.agents/skills/`.
+  If your harness exposes no skill-invocation tool,
   read the matching `SKILL.md` directly before the step — reading it
   satisfies the requirement in full.
 - Subordinate sessions: if you were dispatched by another agent as a
@@ -11,7 +13,9 @@
   job directly — a review request means "review this diff now", not
   "run the full workflow first". NEVER invoke codex-companion from
   inside a Codex session: the second-opinion pass is owned by the
-  dispatching agent, and a nested invocation recurses.
+  dispatching agent, and a nested invocation recurses. The top-level
+  Codex controller can request an independent Claude pass as described in
+  `gor-mobile-requesting-code-review`.
 - Architecture rules: `$HOME/.gor-mobile/rules/` (user-replaceable via
   `gor-mobile rules use <url>`).
 - Run `gor-mobile doctor` to verify, `gor-mobile repair` to restore drift.
@@ -31,6 +35,5 @@
   ast-index is also 17-69× faster and returns structured results. A
   PreToolUse guard denies bare-identifier greps in initialized repos.
   grep stays correct for literals only (string resources, logs, XML).
-- If `.claude/rules/ast-index.md` is missing in an Android repo, run
-  the upstream slash command `/ast-index:initialize-android` once
-  before searching.
+- For a new index follow `gor-mobile-ast-index`. Use existing indexes
+  read-only in Plan mode and defer initialization until implementation.

@@ -2,18 +2,15 @@
 
 Use this template for the one review dispatch each task gets: spec
 compliance and code quality in a single pass by `gor-mobile-code-reviewer`.
-Per-task reviews never run Codex — that pass belongs to the final
+Per-task reviews never start a cross-review — that pass belongs to the final
 full-implementation review through `gor-mobile-requesting-code-review`.
 
 **Purpose:** Verify the implementer built what the brief asked (nothing
 more, nothing less) and built it well — one dispatch, two report sections.
 
 ```
-Agent (gor-mobile-code-reviewer):
+Reviewer (gor-mobile-code-reviewer):
   description: "Review Task N"
-  model: ["sonnet" for the default tier; "haiku" for a non-behavioral
-         task; omitted (session model) for escalations, with the
-         extra-scrutiny paragraph first — see the overlay's Review routing]
   prompt: |
     You are reviewing one task's implementation for spec compliance and
     code quality. Report both sections; the controller acts on each.

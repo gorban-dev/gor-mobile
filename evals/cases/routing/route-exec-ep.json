@@ -1,13 +1,14 @@
 {
   "name": "route-exec-ep",
   "split": "train",
+  "tier": "light",
   "harness": [
     "claude",
     "codex"
   ],
   "fixture": "android-app",
   "prompt": "Выполни план docs/plans/edit-profile.md",
-  "max_turns": 4,
+  "max_turns": 3,
   "runs": 3,
   "allowed_tools": [
     "Skill",

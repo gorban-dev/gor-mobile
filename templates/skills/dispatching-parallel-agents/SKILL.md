@@ -65,13 +65,9 @@ Each agent gets:
 
 ### 3. Dispatch in Parallel
 
-```typescript
-// In Claude Code / AI environment
-Task("Fix agent-tool-abort.test.ts failures")
-Task("Fix batch-completion-behavior.test.ts failures")
-Task("Fix tool-approval-race-conditions.test.ts failures")
-// All three run concurrently
-```
+Use the active harness's native delegation tools. Give each independent
+agent one suite to investigate, its failure log, and its allowed paths.
+Describe the complexity and risks so the harness can select a suitable model.
 
 ### 4. Review and Integrate
 

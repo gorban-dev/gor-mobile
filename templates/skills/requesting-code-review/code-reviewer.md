@@ -24,14 +24,15 @@ You are reviewing code changes for production readiness.
 and uncommitted in the working tree.
 
 ```bash
-git status --short
+git status --short --untracked-files=all
 git diff --stat {BASE_REF}
 git diff {BASE_REF}
 ```
 
 `git diff {BASE_REF}` (no `..HEAD`, no `--cached`) compares the working tree
 against the base, so committed-on-branch commits and uncommitted
-modifications appear in one unified diff.
+modifications appear in one unified diff. Read in-scope untracked files
+listed by status separately. Include them in the verdict.
 
 ## Review Checklist
 
