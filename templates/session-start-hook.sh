@@ -304,7 +304,8 @@ if [[ -z "$planning" ]]; then
     if [[ -n "$cp_file" ]]; then
         # A clear right after a checkpoint was written (< 60 min) is the
         # writing-plans handoff — plan approved with "Yes, clear context" or a
-        # manual /clear after the fallback dialog — so rehydrate strictly.
+        # manual /clear after the side panel or the fallback dialog — so
+        # rehydrate strictly.
         # An old checkpoint on an unrelated /clear stays a soft pointer.
         fresh=""
         [[ -n "$(find "$cp_file" -mmin -60 2>/dev/null)" ]] && fresh=1

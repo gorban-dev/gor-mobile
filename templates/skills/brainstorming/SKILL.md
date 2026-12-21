@@ -136,7 +136,7 @@ Plan mode, ask the user to review the written spec before proceeding:
 
 In Codex's regular mode, wait for the user's response to the written spec. If they request changes, make them and re-run the spec review loop. Only proceed once the user approves.
 
-On Claude there is no spec-approval pause: the design sections were approved in dialogue (step 5), and the single human stop of the chain is the plan-approval dialog at the writing-plans handoff. The execution sub-skill's gates (spec-compliance review per task, bounded fix loop, final review with Codex) are the net behind it. Write the spec, run the self-review, and invoke writing-plans immediately.
+On Claude there is no spec-approval pause: the design sections were approved in dialogue (step 5), and the single human stop of the chain is the plan approval at the writing-plans handoff. The execution sub-skill's gates (spec-compliance review per task, bounded fix loop, final review with Codex) are the net behind it. Write the spec, run the self-review, and invoke writing-plans immediately.
 
 **Implementation:**
 

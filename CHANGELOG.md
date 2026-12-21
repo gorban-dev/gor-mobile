@@ -1,5 +1,32 @@
 # Changelog
 
+## 0.6.1 — 2026-12-21
+
+The Claude Code plan handoff works on a client that reviews plans in a side
+panel instead of the plan-approval dialog. Run `gor-mobile repair` in each
+initialized repository: the `writing-plans` overlay changed.
+
+- New handoff branch in `gor-mobile-writing-plans` for Claude Code: when
+  `EnterPlanMode` is absent or refused and the client has given the session a
+  plan-review file (`~/.claude/plans/<session>-drafts/plan-for-review.md`),
+  the skill writes the handoff card there — goal, `Spec:` / `Plan:` /
+  `Checkpoint:` paths, task count, execution mode, task titles — and replies
+  with one sentence: "start" executes in the session, `/clear` executes from
+  a clean context.
+- No `AskUserQuestion` after the panel. In 0.6.0 such a client got the panel
+  and then the two-option dialog asking the same thing.
+- The panel has no "Yes, clear context" button and
+  `showClearContextOnPlanAccept` does nothing there, so clearing in this
+  branch is a manual `/clear`. The SessionStart hook already rehydrates
+  execution from a checkpoint younger than 60 minutes; its logic is unchanged.
+- Clients where plan mode works keep the 0.6.0 path: `EnterPlanMode` →
+  `ExitPlanMode` with the handoff card and the clear-context option. The
+  two-option dialog remains for a client with neither plan mode nor a
+  plan-review file.
+
+The Claude Code changelog up to 2.1.353 has no entry for the side-panel plan
+review; the client announces it per prompt through a `prompt.submit` note.
+
 ## 0.6.0 — 2026-12-19
 
 Codex now installs Gor Mobile per project. Run `gor-mobile setup` once for

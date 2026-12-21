@@ -43,6 +43,7 @@ const codexPlan = read(".agents/skills/gor-mobile-writing-plans/SKILL.md");
 const settings = JSON.parse(read(".claude/settings.local.json"));
 assert.equal(settings.showClearContextOnPlanAccept, true);
 assert.match(claudePlan, /Write the initial checkpoint[\s\S]*EnterPlanMode[\s\S]*ExitPlanMode[\s\S]*AskUserQuestion[\s\S]*\/clear/);
+assert.match(claudePlan, /ExitPlanMode[\s\S]*Side-panel plan review[\s\S]*plan-for-review\.md[\s\S]*exactly one sentence[\s\S]*No \x60AskUserQuestion\x60 in this branch[\s\S]*neither plan mode nor a plan-review file/);
 assert.match(claudePlan, /user-initiated plan mode[\s\S]*skip step 1[\s\S]*step 0/);
 assert.match(read(".claude/skills/gor-mobile-brainstorming/SKILL.md"), /On Claude there is no spec-approval pause/);
 assert.doesNotMatch(claudePlan, /\x60\/plan\x60|Yes, clear context and implement/);
