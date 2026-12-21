@@ -21,7 +21,7 @@ A Node/TypeScript CLI that installs an Android/Kotlin workflow for Claude Code a
 
 Run `gor-mobile setup` once per machine. Run `gor-mobile init` in each mobile repository where you want the workflow. Both Claude Code and Codex load Gor Mobile from the project. See [Targets](#targets-claude--codex).
 
-> Status: `v0.6.0` — pre-release scaffolding, under active development on `main`. See `CHANGELOG.md`.
+> Status: `v0.6.1` — pre-release scaffolding, under active development on `main`. See `CHANGELOG.md`.
 
 ## Requirements
 
@@ -108,7 +108,7 @@ Installs gor-mobile into the current repository, locally (nothing committed):
 - Hooks reference `~/.gor-mobile/templates/*.sh` by absolute path; `settings.local.json` is never committed by Claude Code, so no foreign-path problem. The **PreToolUse ast-index guard** denies bare-identifier `grep`/`rg` in ast-indexed repos (`.claude/rules/ast-index.md` or `.gor-mobile/ast-index.ready` present) and fails open otherwise.
 - No `CLAUDE.md` managed section: the former CLAUDE.md pointers are injected by the SessionStart hook, keyed on the `.gor-mobile/marker.json` marker (walk up from cwd). A repo with no marker injects nothing.
 - `superpowers@claude-plugins-official` is disabled in `settings.local.json` so the bundled upstream skills don't duplicate the `gor-mobile-*` copies. `--plugins figma,swagger-android,…` additionally enables named plugins for the repo.
-- `showClearContextOnPlanAccept` is enabled in `settings.local.json`: the writing-plans handoff exits through the plan-approval dialog, whose first option ("Yes, clear context") clears the planning context exactly once; the SessionStart hook then rehydrates execution from the `.gor-mobile/state/<plan>/progress.md` checkpoint (legacy flat `*.progress.md` files are still picked up). Tracked in `.gor-mobile/marker.json` `managed_settings`, removed on `uninstall --project` unless it was already on. Without plan-mode tools the skill falls back to a two-option dialog + manual `/clear`.
+- `showClearContextOnPlanAccept` is enabled in `settings.local.json`: the writing-plans handoff exits through the plan-approval dialog, whose first option ("Yes, clear context") clears the planning context exactly once; the SessionStart hook then rehydrates execution from the `.gor-mobile/state/<plan>/progress.md` checkpoint (legacy flat `*.progress.md` files are still picked up). Tracked in `.gor-mobile/marker.json` `managed_settings`, removed on `uninstall --project` unless it was already on. A client that refuses plan mode and reviews plans in a side panel gets the handoff card in its plan-review file and one sentence in chat: "start" executes in the session, a manual `/clear` executes from a clean context. The panel has no clear-context button and the setting does nothing there. With neither plan mode nor a plan-review file the skill falls back to a two-option dialog + manual `/clear`.
 - **Execution and review run through the skills** (same chain as Codex): `writing-plans` picks the execution mode qualitatively and records it in the plan header (a dependency chain or no clear delegation boundary → `executing-plans`, the default; every task self-contained → `subagent-driven-development`: fresh implementer per task, one combined review per task, 5-round fix loop with a breaker; no file or task count picks a mode); the executor never switches modes on its own; `fork` (session context inherited, output isolated) is available inside `executing-plans` on the user's request only; the final gate is `requesting-code-review` with independent cross-review when available. Before Task 1 the executor runs each distinct verification command once on the clean tree and drops the ones that already fail (reported under `Unverified:`); a gate that stays red is adjudicated as *command unusable* (code stands, `Needs manual verification: yes`) or *code broken* (stop). `init` writes a permission allowlist (`git diff/status/rev-parse/symbolic-ref/log`, `ls`, `./gradlew`, `android`, the `adb` subcommands the android CLI has no equivalent for — `devices`, `shell input`, `shell dumpsys`, `shell am start`, `shell pm list`, `logcat` — plus `debroid`, `xcodebuild`, `xcrun simctl`, the SDD scripts dir, and an exact-path `node` rule for the installed Codex companion script) to `settings.local.json` so subagents never stall on a permission prompt. Upgrading from 0.4.x: `gor-mobile repair` removes the old `.claude/workflows/gor-*.js`, the runner agent and `workflowSizeGuideline`.
 - `.claude/` and `.gor-mobile/` are added to `.git/info/exclude` (local ignore — no repo diff). If the folder is not a git repo, `init` offers `git init`; declining falls back to a committed `.gitignore` with a warning.
 - Plan artifacts (`.gor-mobile/plans|specs|state`) have a retention TTL: the SessionStart hook deletes anything untouched for `artifact_ttl_days` (`.gor-mobile/marker.json`, default 30; `0` disables). Freshness is linked per plan — an active plan keeps its spec and workspace alive. `doctor` shows the inventory and the TTL in effect.
@@ -227,8 +227,8 @@ automatically.
    Implementation saves the spec, plan and checkpoint once writes are allowed.
    `/compact` only summarizes the conversation.
 
-Claude Code keeps its own approval dialog, clear-context setting and
-checkpoint recovery described above.
+Claude Code keeps its own approval dialog (or the side-panel plan review),
+clear-context setting and checkpoint recovery described above.
 
 ## Delegation and cross-review
 
